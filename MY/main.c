@@ -12,19 +12,23 @@
 #include "vision.h"
 #include "lcd_camera_page.h"
 #include <stdio.h>
+#include "stm32f4xx.h"
 #if CAM_ENABLE_STREAM
 #error This example uses snapshot capture; set CAM_ENABLE_STREAM to 0.
 #endif
 
 static uint8_t gray[VISION_W * VISION_H];
 static VisionContext vision;
+/* Non-intrusive diagnostic counters for the SWD monitor. */
+volatile uint32_t tune_stats[14];
+
 /* 依次与 VisionConfig 的字段对应：
    white_line：0 黑线，1 白线，蓝底白胶带用 1。
    threshold：灰度级 0～255，取实拍胶带与底面灰度的中间值；白线模式下越大筛得越严。
    min_width、max_width：px，满足 1 ≤ 最小宽度 ≤ 最大宽度 ≤ 159；最小值增大会漏细线，最大值增大会接纳宽线。
    max_step：px，初试 20～36，每次约 4；越大越容易跟上偏移，也越容易跳到旁边的线。
    reference_x：px，0～159，车辆摆正后标定；值增大时，同一条线的计算横偏减小。 */
-static const VisionConfig config = {1, 64, 2, 50, 32, 79.5f};
+static const VisionConfig config = {1, 72, 5, 42, 56, 75.17f};
 
 /* 自动启动：连续 AUTO_START_FRAMES 帧有效且置信度达标的识别结果后发车一次。
    设为 0 则只认串口 's' 启动；无论哪种方式，'x' 停车或发生故障后不会自动重启。 */
@@ -90,6 +94,12 @@ int main(void)
     const char *cam_err_str;
     char log_line[220];
     int log_len;
+    uint32_t reset_flags = RCC->CSR;
+    RCC->CSR |= RCC_CSR_RMVF;
+    /* Power-on only. Suppress auto-start after debug or watchdog reset. */
+    autostart_done = (uint8_t)((reset_flags & 0xF8000000UL) != RCC_CSR_PORRSTF);
+    tune_stats[12] = reset_flags;
+    tune_stats[13] = autostart_done;
     Delay_Init(); Delay_us_Init();
     DebugUart_Init();
 #if CAM_PAGE_ENABLE
@@ -157,8 +167,10 @@ int main(void)
         }
         /* 等待快照时 TIM7 继续控制。以取图开始时间估算帧龄，成功后才发布结果。 */
         capture_start = Board_Millis();
-        capture_status = CAM_CaptureFrame(gray, sizeof(gray), 50U); /* 单次取帧上限 ms，先用 50；增大减轻等待不足，但会推迟前台处理串口。 */
+        capture_status = CAM_CaptureFrame(gray, sizeof(gray), 75U); /* 单次取帧上限 ms，先用 75；增大减轻等待不足，但会推迟前台处理串口。 */
         if (capture_status == STATUS_OK) {
+            if (have_frame && capture_start - last_frame_ms > tune_stats[10])
+                tune_stats[10] = capture_start - last_frame_ms;
             last_frame_ms = capture_start;
             have_frame = 1U;
             Vision_Process(&vision, &config, gray, ++seq, capture_start, &result);
@@ -167,17 +179,32 @@ int main(void)
                 static const char ready[] = "FIRST FRAME OK; s=start, x=stop\r\n";
                 DebugUart_Write(ready, sizeof(ready) - 1U);
             }
-            if (AUTO_START_ON_LINE && !autostart_done) {
+            if (AUTO_START_ON_LINE && !autostart_done && capture_start >= 3000U) {
                 if (result.valid && result.confidence >= AUTO_START_CONFIDENCE) {
-                    if (++start_hits >= AUTO_START_FRAMES) {
+                    if (start_hits < AUTO_START_FRAMES) ++start_hits;
+                    if (start_hits >= AUTO_START_FRAMES) {
                         if (Board_Start()) { autostart_done = 1U; DebugUart_Write("AUTO RUN\r\n", 10); }
                     }
                 } else start_hits = 0U;
             }
-        } else ++capture_failures;
+        } else { ++capture_failures; start_hits = 0U; }
         now = Board_Millis();
         Board_GetStatus(&status);
         poll_imu(now, status.mode);
+        tune_stats[0] = now;
+        tune_stats[1] = seq;
+        tune_stats[2] = capture_failures;
+        tune_stats[3] = result.valid_rows;
+        tune_stats[4] = (uint32_t)(int32_t)(result.error_x * 8000.0f);
+        tune_stats[5] = (uint32_t)(int32_t)(result.heading * 1000.0f);
+        tune_stats[6] = status.mode;
+        tune_stats[7] = status.fault;
+        tune_stats[8] = (uint32_t)(int32_t)(status.duty_l * 1000);
+        tune_stats[9] = (uint32_t)(int32_t)(status.duty_r * 1000);
+        if (have_frame && now - last_frame_ms > tune_stats[10]) tune_stats[10] = now - last_frame_ms;
+        tune_stats[11] = imu_samples;
+        tune_stats[13] = autostart_done;
+
         if (now - last_log >= 500U || status.fault != reported_fault) { /* 日志周期 ms，建议 500 起步；减小会增加串口负担。 */
             log_len = snprintf(log_line, sizeof(log_line),
                 "f=%lu fail=%lu rows=%u err=%d head=%d conf=%u mode=%u fault=%s "

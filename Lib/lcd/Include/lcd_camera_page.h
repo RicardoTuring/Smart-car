@@ -5,31 +5,31 @@
 #include "vision.h"
 #include "lcd_spi_154.h"
 
-/* ===================== ¿Éµ÷Ïî ===================== */
-#define CAM_PAGE_PERIOD_MS      200U        /* Ë¢ĞÂÖÜÆÚ ms£º½¨Òé 100~500£»Ô½Ğ¡Ô½Á÷³©£¬SPI Õ¼ÓÃÇ°Ì¨Ô½¾Ã */
-#define CAM_PAGE_SHOW_IMAGE     1           /* 1=ÏÔÊ¾ 160x120 »Ò¶ÈÔ¤ÀÀ£»0=Ö»ÓÃÎÄ×Ö£¨¿ÉËõ¶ÌÃ¿´ÎË¢ĞÂºÄÊ±£© */
-#define CAM_PAGE_DRAW_CENTERS   1           /* 1=ÔÚÔ¤ÀÀÍ¼ÉÏµş¼Ó 21 ĞĞÉ¨ÃèÖĞĞÄ£¨ºìµã£© */
-#define CAM_PAGE_IMAGE_ROT      LCD_ROT_0   /* Ö»Ö§³Ö LCD_ROT_0 / LCD_ROT_180£¨90/270 »á¸Ä±äÕ¼Î»³ß´ç£© */
+/* ===================== å¯è°ƒé¡¹ ===================== */
+#define CAM_PAGE_PERIOD_MS      500U        /* è¿è¡ŒæœŸå®æ—¶åˆ·æ–°å‘¨æœŸ msï¼Œå‡å°‘åˆ·å±å¯¹å–å¸§é€Ÿåº¦çš„å½±å“ */
+#define CAM_PAGE_SHOW_IMAGE     1           /* 1=æ˜¾ç¤º 160x120 ç°åº¦é¢„è§ˆï¼›0=åªç”¨æ–‡å­—ï¼ˆå¯ç¼©çŸ­æ¯æ¬¡åˆ·æ–°è€—æ—¶ï¼‰ */
+#define CAM_PAGE_DRAW_CENTERS   1           /* 1=åœ¨é¢„è§ˆå›¾ä¸Šå åŠ  21 è¡Œæ‰«æä¸­å¿ƒï¼ˆçº¢ç‚¹ï¼‰ */
+#define CAM_PAGE_IMAGE_ROT      LCD_ROT_0   /* åªæ”¯æŒ LCD_ROT_0 / LCD_ROT_180ï¼ˆ90/270 ä¼šæ”¹å˜å ä½å°ºå¯¸ï¼‰ */
 
-/* ²¼¾Ö£¨240x240£¬ASCII_Font16£º8x16 ÏñËØ/×Ö·û£¬Ã¿ĞĞ 30 ×Ö·û£©£º
- *   y=0        »Ò½×Í³¼Æ + FPS
- *   y=18..137  160x120 »Ò¶ÈÔ¤ÀÀ£¨x=40 ¾ÓÖĞ£©
- *   y=142..237 6 ĞĞ²ÎÊıÎÄ×Ö£¨Ã¿ 16 ÏñËØÒ»ĞĞ£©
+/* å¸ƒå±€ï¼ˆ240x240ï¼ŒASCII_Font16ï¼š8x16 åƒç´ /å­—ç¬¦ï¼Œæ¯è¡Œ 30 å­—ç¬¦ï¼‰ï¼š
+ *   y=0        ç°é˜¶ç»Ÿè®¡ + FPS
+ *   y=18..137  160x120 ç°åº¦é¢„è§ˆï¼ˆx=40 å±…ä¸­ï¼‰
+ *   y=142..237 6 è¡Œå‚æ•°æ–‡å­—ï¼ˆæ¯ 16 åƒç´ ä¸€è¡Œï¼‰
  */
 #define CAM_PAGE_IMG_X          40U
 #define CAM_PAGE_IMG_Y          18U
 
-/* Ã¿´ÎË¢ĞÂÓÉ main ÌîĞ´µÄ³µÁ¾/Ïà»ú×´Ì¬ */
+/* æ¯æ¬¡åˆ·æ–°ç”± main å¡«å†™çš„è½¦è¾†/ç›¸æœºçŠ¶æ€ */
 typedef struct
 {
-    uint32_t    sequence;          /* ÒÑ³É¹¦´¦ÀíµÄÊÓ¾õÖ¡ĞòºÅ */
-    uint32_t    capture_failures;  /* È¡Ö¡Ê§°ÜÀÛ¼Æ */
-    uint32_t    frame_age_ms;      /* ×î½üÒ»Ö¡¾àÏÖÔÚµÄÊ±³¤ ms */
+    uint32_t    sequence;          /* å·²æˆåŠŸå¤„ç†çš„è§†è§‰å¸§åºå· */
+    uint32_t    capture_failures;  /* å–å¸§å¤±è´¥ç´¯è®¡ */
+    uint32_t    frame_age_ms;      /* æœ€è¿‘ä¸€å¸§è·ç°åœ¨çš„æ—¶é•¿ ms */
     uint8_t     mode;              /* 0 READY / 1 RUN / 2 STOP / 3 FAULT */
-    const char *fault;             /* ¹ÊÕÏÃû£¬NULL °´ "NONE" ÏÔÊ¾ */
-    uint8_t     gyro_cal;          /* 1 = ÍÓÂİÁãÆ«Ğ£×¼Íê³É */
-    float       speed_l, speed_r;  /* ×óÓÒÂÖËÙ m/s */
-    float       duty_l, duty_r;    /* ×óÓÒÕ¼¿Õ±È -1~1 */
+    const char *fault;             /* æ•…éšœåï¼ŒNULL æŒ‰ "NONE" æ˜¾ç¤º */
+    uint8_t     gyro_cal;          /* 1 = é™€èºé›¶åæ ¡å‡†å®Œæˆ */
+    float       speed_l, speed_r;  /* å·¦å³è½®é€Ÿ m/s */
+    float       duty_l, duty_r;    /* å·¦å³å ç©ºæ¯” -1~1 */
 } CameraPageStatus;
 
 void CameraPage_Init(void);
@@ -38,12 +38,12 @@ void CameraPage_Update(uint32_t now_ms, const uint8_t *gray,
                        const VisionConfig *cfg, const VisionResult *res,
                        const CameraPageStatus *st);
 
-/* Æô¶¯/¹ÊÕÏ×´Ì¬Ò³£¨Ö÷ÒªÓÃÀ´¼àÊÓÉãÏñÍ·³õÊ¼»¯ÊÇ·ñ³É¹¦£©£º
- * ÕûÆÁÇåºÚºóÏÔÊ¾ 1 ĞĞ±êÌâ + ×î¶à 4 ĞĞÕıÎÄ¡£
- *   head£º±êÌâ£¬ASCII_Font24£¨12x24£©£¬×î¶àÏÔÊ¾ 19 ¸ö×Ö·û£»´« NULL ÓÃ "CAMERA MONITOR"¡£
- *   l1..l4£ºÕıÎÄ£¬ASCII_Font16£¨8x16£©£¬Ã¿ĞĞ×î¶à 30 ¸ö×Ö·û£»´« NULL µÄĞĞÌø¹ı¡£
- *   head_color / body_color£º24 Î» RGB888£¬ÓÃ LCD_ ÑÕÉ«ºê£¨Èç LCD_GREEN / LCD_RED£©¡£
- * ·µ»Øºó×ÖÌå»á»Ö¸´Îª ASCII_Font16£¬Ö®ºó¿ÉÖ±½Ó½Ó CameraPage_Update¡£ */
+/* å¯åŠ¨/æ•…éšœçŠ¶æ€é¡µï¼ˆä¸»è¦ç”¨æ¥ç›‘è§†æ‘„åƒå¤´åˆå§‹åŒ–æ˜¯å¦æˆåŠŸï¼‰ï¼š
+ * æ•´å±æ¸…é»‘åæ˜¾ç¤º 1 è¡Œæ ‡é¢˜ + æœ€å¤š 4 è¡Œæ­£æ–‡ã€‚
+ *   headï¼šæ ‡é¢˜ï¼ŒASCII_Font16ï¼ˆ12x24ï¼‰ï¼Œæœ€å¤šæ˜¾ç¤º 19 ä¸ªå­—ç¬¦ï¼›ä¼  NULL ç”¨ "CAMERA MONITOR"ã€‚
+ *   l1..l4ï¼šæ­£æ–‡ï¼ŒASCII_Font16ï¼ˆ8x16ï¼‰ï¼Œæ¯è¡Œæœ€å¤š 30 ä¸ªå­—ç¬¦ï¼›ä¼  NULL çš„è¡Œè·³è¿‡ã€‚
+ *   head_color / body_colorï¼š24 ä½ RGB888ï¼Œç”¨ LCD_ é¢œè‰²å®ï¼ˆå¦‚ LCD_GREEN / LCD_REDï¼‰ã€‚
+ * è¿”å›åå­—ä½“ä¼šæ¢å¤ä¸º ASCII_Font16ï¼Œä¹‹åå¯ç›´æ¥æ¥ CameraPage_Updateã€‚ */
 void CameraPage_BootScreen(const char *head,
                            const char *l1, const char *l2,
                            const char *l3, const char *l4,

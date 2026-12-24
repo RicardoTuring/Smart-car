@@ -12,7 +12,7 @@ static uint8_t  s_fps_inited;
 static uint32_t s_drawn_seq;
 static uint8_t  s_drawn;
 
-/* 30 ×Ö·û¶¨¿íÊä³ö£º²»×ã²¹¿Õ¸ñ£¬¸²¸ÇÉÏ´ÎµÄ³¤ÎÄ±¾²ĞÓ° */
+/* 30 å­—ç¬¦å®šå®½è¾“å‡ºï¼šä¸è¶³è¡¥ç©ºæ ¼ï¼Œè¦†ç›–ä¸Šæ¬¡çš„é•¿æ–‡æœ¬æ®‹å½± */
 static void page_fill_line(uint16_t y, const char *text, uint32_t color)
 {
     char buf[PAGE_CHARS + 1U];
@@ -27,8 +27,8 @@ static void page_fill_line(uint16_t y, const char *text, uint32_t color)
 
 void CameraPage_Init(void)
 {
-    SPI_LCD_Init();                 /* ĞèÒª Delay_Init() ÒÑÖ´ĞĞ£»ÄÚ²¿»áÇåÆÁ²¢¿ª±³¹â */
-    LCD_SetDirection(Direction_V);  /* 240x240 ÊúÆÁ£¬×ø±ê 0..239 */
+    SPI_LCD_Init();                 /* éœ€è¦ Delay_Init() å·²æ‰§è¡Œï¼›å†…éƒ¨ä¼šæ¸…å±å¹¶å¼€èƒŒå…‰ */
+    LCD_SetDirection(Direction_V);  /* 240x240 ç«–å±ï¼Œåæ ‡ 0..239 */
     LCD_SetBackColor(LCD_BLACK);
     LCD_SetColor(LCD_WHITE);
     LCD_SetAsciiFont(&ASCII_Font16);
@@ -58,8 +58,10 @@ void CameraPage_Update(uint32_t now_ms, const uint8_t *gray,
     uint16_t row, sx, sy;
 
     if (cfg == 0 || res == 0 || st == 0) return;
+    /* ä¿æŒè¿è¡ŒæœŸé—´å®æ—¶åˆ·æ–°ç°åº¦é¢„è§ˆä¸è¯†åˆ«å‚æ•°ï¼Œæ–¹ä¾¿ç°åœºè§‚å¯Ÿåå­—/å¼¯é“è¯†åˆ«çŠ¶æ€ã€‚ */
 
-    /* FPS£º°´Á½´ÎË¢ĞÂÖ®¼ä³É¹¦´¦ÀíµÄÖ¡Êı¹À¼Æ£¬ÔÙÒ»½×Æ½»¬ */
+
+    /* FPSï¼šæŒ‰ä¸¤æ¬¡åˆ·æ–°ä¹‹é—´æˆåŠŸå¤„ç†çš„å¸§æ•°ä¼°è®¡ï¼Œå†ä¸€é˜¶å¹³æ»‘ */
     if (!s_fps_inited) {
         s_fps_inited = 1U;
         s_last_seq = st->sequence;
@@ -75,7 +77,7 @@ void CameraPage_Update(uint32_t now_ms, const uint8_t *gray,
         }
     }
 
-    /* »Ò¶ÈÍ³¼Æ£ºµ÷ threshold Ê±¿´½º´øÓëµ×ÃæµÄ»Ò¶ÈÇø¼ä */
+    /* ç°åº¦ç»Ÿè®¡ï¼šè°ƒ threshold æ—¶çœ‹èƒ¶å¸¦ä¸åº•é¢çš„ç°åº¦åŒºé—´ */
     if (gray != 0) {
         total = (uint32_t)VISION_W * (uint32_t)VISION_H;
         for (i = 0U; i < total; ++i) {
@@ -89,11 +91,11 @@ void CameraPage_Update(uint32_t now_ms, const uint8_t *gray,
 
 #if CAM_PAGE_SHOW_IMAGE
     if (gray != 0 && (st->sequence != s_drawn_seq || !s_drawn)) {
-        LCD_DisplayGray8Rotated((uint16_t)CAM_PAGE_IMG_X, (uint16_t)CAM_PAGE_IMG_Y,
-                                (uint16_t)VISION_W, (uint16_t)VISION_H, gray, CAM_PAGE_IMAGE_ROT);
+        LCD_DisplayGray8((uint16_t)CAM_PAGE_IMG_X, (uint16_t)CAM_PAGE_IMG_Y,
+                                (uint16_t)VISION_W, (uint16_t)VISION_H, gray);
 #if CAM_PAGE_DRAW_CENTERS
         if (ctx != 0) {
-            LCD_SetColor(LCD_RED);  /* ×¢Òâ£ºLCD_DrawPoint Êµ¼ÊÊ¹ÓÃ LCD.Color£¬¶ø²»ÊÇËüµÄ color ²ÎÊı */
+            LCD_SetColor(LCD_RED);  /* æ³¨æ„ï¼šLCD_DrawPoint å®é™…ä½¿ç”¨ LCD.Colorï¼Œè€Œä¸æ˜¯å®ƒçš„ color å‚æ•° */
             for (row = 0U; row < (uint16_t)VISION_ROWS; ++row) {
                 if (ctx->center[row] < 0) continue;
                 if (CAM_PAGE_IMAGE_ROT == LCD_ROT_180) {
@@ -117,12 +119,12 @@ void CameraPage_Update(uint32_t now_ms, const uint8_t *gray,
     (void)ctx;
 #endif
 
-    /* µÚ 0 ĞĞ£º»Ò¶ÈÍ³¼Æ + Ö¡ÂÊ */
+    /* ç¬¬ 0 è¡Œï¼šç°åº¦ç»Ÿè®¡ + å¸§ç‡ */
     snprintf(line, sizeof(line), "MEAN %u MIN %u MAX %u FPS %u",
              (unsigned)vmean, (unsigned)vmin, (unsigned)vmax, (unsigned)s_fps);
     page_fill_line(0U, line, LCD_CYAN);
 
-    /* Ê¶±ğ½á¹û£ºÎŞĞ§Ê±±ä»Æ£¬·½±ãÒ»ÑÛ¿´³ö¶ªÏß */
+    /* è¯†åˆ«ç»“æœï¼šæ— æ•ˆæ—¶å˜é»„ï¼Œæ–¹ä¾¿ä¸€çœ¼çœ‹å‡ºä¸¢çº¿ */
     err_px = (int)(res->error_x * ((float)VISION_W * 0.5f));
     head_deg = (int)(res->heading * 57.29578f);
     value_color = res->valid ? LCD_WHITE : LCD_YELLOW;
@@ -137,7 +139,7 @@ void CameraPage_Update(uint32_t now_ms, const uint8_t *gray,
              (int)res->sharp_turn);
     page_fill_line((uint16_t)(142U + PAGE_LINE_H), line, value_color);
 
-    /* ³µÁ¾×´Ì¬£ºÓĞ¹ÊÕÏ±äºì£¬Õı³£ÎªÂÌ */
+    /* è½¦è¾†çŠ¶æ€ï¼šæœ‰æ•…éšœå˜çº¢ï¼Œæ­£å¸¸ä¸ºç»¿ */
     switch (st->mode) {
     case 0U: mode_name = "READY"; break;
     case 1U: mode_name = "RUN";   break;
@@ -150,7 +152,7 @@ void CameraPage_Update(uint32_t now_ms, const uint8_t *gray,
     snprintf(line, sizeof(line), "MODE %s FAULT %s", mode_name, fault);
     page_fill_line((uint16_t)(142U + PAGE_LINE_H * 2U), line, has_fault ? LCD_RED : LCD_GREEN);
 
-    /* ÂÖËÙ mm/s ÓëÕ¼¿Õ±È x1000 */
+    /* è½®é€Ÿ mm/s ä¸å ç©ºæ¯” x1000 */
     sl = (int)(st->speed_l * 1000.0f);
     sr = (int)(st->speed_r * 1000.0f);
     dl = (int)(st->duty_l * 1000.0f);
@@ -158,7 +160,7 @@ void CameraPage_Update(uint32_t now_ms, const uint8_t *gray,
     snprintf(line, sizeof(line), "SPD %d/%d DUTY %d/%d", sl, sr, dl, dr);
     page_fill_line((uint16_t)(142U + PAGE_LINE_H * 3U), line, LCD_WHITE);
 
-    /* ÊÓ¾õÅäÖÃ£ºTHR=ãĞÖµ WL=°×Ïß(1)/ºÚÏß(0) W=×îĞ¡-×î´ó¿í¶È STEP=×î´óĞĞ¼äÌø±ä REF=²Î¿¼ÖĞĞÄ */
+    /* è§†è§‰é…ç½®ï¼šTHR=é˜ˆå€¼ WL=ç™½çº¿(1)/é»‘çº¿(0) W=æœ€å°-æœ€å¤§å®½åº¦ STEP=æœ€å¤§è¡Œé—´è·³å˜ REF=å‚è€ƒä¸­å¿ƒ */
     ref_x = (int)(cfg->reference_x + 0.5f);
     snprintf(line, sizeof(line), "THR%u WL%u W%u-%u STEP%u REF%d",
              (unsigned)cfg->threshold, (unsigned)cfg->white_line,
@@ -166,7 +168,7 @@ void CameraPage_Update(uint32_t now_ms, const uint8_t *gray,
              (unsigned)cfg->max_step, ref_x);
     page_fill_line((uint16_t)(142U + PAGE_LINE_H * 4U), line, LIGHT_GREY);
 
-    /* Ö¡¼ÆÊı¡¢Ê§°Ü¼ÆÊı¡¢Ö¡Áä¡¢ÍÓÂİĞ£×¼£ºÖ¡Áä³¬¹ı 120ms ±ä»Æ */
+    /* å¸§è®¡æ•°ã€å¤±è´¥è®¡æ•°ã€å¸§é¾„ã€é™€èºæ ¡å‡†ï¼šå¸§é¾„è¶…è¿‡ 120ms å˜é»„ */
     snprintf(line, sizeof(line), "F %lu FAIL %lu AGE %lums CAL %u",
              (unsigned long)st->sequence, (unsigned long)st->capture_failures,
              (unsigned long)st->frame_age_ms, (unsigned)st->gyro_cal);
@@ -174,8 +176,8 @@ void CameraPage_Update(uint32_t now_ms, const uint8_t *gray,
                    (st->frame_age_ms > 120U) ? LCD_YELLOW : LCD_WHITE);
 }
 
-/* Æô¶¯/¹ÊÕÏ×´Ì¬Ò³£ºÇåÆÁ -> ±êÌâ£¨12x24£©-> ×î¶à 4 ĞĞÕıÎÄ£¨8x16£©¡£
- * Ö»Ê¹ÓÃ ASCII ×Ö·û£»ºËĞÄ°å¡°²åÏß SPI-LCD¡±Îª 3 Ïß 9 Î»Ä£Ê½Ê±Í¬Ñù×ßÕâÌ× LCD ½Ó¿Ú¡£ */
+/* å¯åŠ¨/æ•…éšœçŠ¶æ€é¡µï¼šæ¸…å± -> æ ‡é¢˜ï¼ˆ12x24ï¼‰-> æœ€å¤š 4 è¡Œæ­£æ–‡ï¼ˆ8x16ï¼‰ã€‚
+ * åªä½¿ç”¨ ASCII å­—ç¬¦ï¼›æ ¸å¿ƒæ¿â€œæ’çº¿ SPI-LCDâ€ä¸º 3 çº¿ 9 ä½æ¨¡å¼æ—¶åŒæ ·èµ°è¿™å¥— LCD æ¥å£ã€‚ */
 void CameraPage_BootScreen(const char *head,
                            const char *l1, const char *l2,
                            const char *l3, const char *l4,
@@ -195,7 +197,7 @@ void CameraPage_BootScreen(const char *head,
     n = 0U;
     while (n < 19U && head[n] != '\0') { buf[n] = head[n]; ++n; }
     buf[n] = '\0';
-    LCD_SetAsciiFont(&ASCII_Font24);
+    LCD_SetAsciiFont(&ASCII_Font16);
     LCD_SetColor(head_color);
     LCD_DisplayString(4U, 24U, buf);
 

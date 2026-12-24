@@ -9,10 +9,24 @@ static void zero_output(Car *c)
     c->target_l = c->target_r = c->duty_l = c->duty_r = 0.0f;
     c->base_speed = c->omega = 0.0f;
     c->no_feedback_l_ms = c->no_feedback_r_ms = 0U;
+    c->moved_l = c->moved_r = 0U;
     PI_Reset(&c->left_pi); PI_Reset(&c->right_pi);
 }
+/* Retained in RAM until power-off/reset. Read with ST-Link before restarting. */
+volatile int32_t last_stop[11];
 static void fault_stop(Car *c, CarFault fault)
 {
+    last_stop[0] = fault;
+    last_stop[1] = c->target_l*1000;
+    last_stop[2] = c->target_r*1000;
+    last_stop[3] = c->speed_l*1000;
+    last_stop[4] = c->speed_r*1000;
+    last_stop[5] = c->duty_l*1000;
+    last_stop[6] = c->duty_r*1000;
+    last_stop[7] = c->no_feedback_l_ms;
+    last_stop[8] = c->no_feedback_r_ms;
+    last_stop[9] = c->moved_l;
+    last_stop[10] = c->moved_r;
     c->mode = CAR_FAULT; c->fault = fault; zero_output(c);
 }
 void Car_Init(Car *c)
@@ -38,12 +52,33 @@ static uint32_t feedback_age(uint32_t age, float target, float duty, int32_t cou
     if (target < CAR_STALL_MIN_SPEED || duty < CAR_STALL_MIN_DUTY || counts > 0) return 0;
     return age + 5U;
 }
+/* Do not let a single edge cancel the per-wheel startup ramp.
+   A reverse edge cancels assistance. Never boost past the drive limit. */
+static uint8_t launch_count(uint8_t n, int32_t delta)
+{
+    if (delta < 0 || n == 255U) return 255U;
+    if (n >= 4 || delta >= 4-n) return 4;
+    return (uint8_t)(n+delta);
+}
+static float first_drive(float duty, float target, uint32_t elapsed, uint8_t n, uint32_t age)
+{
+    float floor;
+    if (n == 255U) return duty;
+    if (age >= CAR_ASSIST_BEGIN_MS && target >= CAR_STALL_MIN_SPEED) {
+        float min_drive = 0.06f + 0.0005f * (age - CAR_ASSIST_BEGIN_MS);
+        return Control_Clamp(duty > min_drive ? duty : min_drive, 0, CAR_DUTY_MAX);
+    }
+    if (n >= 4 || target < 0.02f || elapsed > 550U) return duty;
+    floor = 0.055f + 0.00045f * (float)(elapsed > 200U ? 200U : elapsed);
+    return Control_Clamp(duty > floor ? duty : floor, 0, CAR_DUTY_MAX);
+}
 int Car_Start(Car *c, uint32_t now)
 {
     if (c->mode == CAR_RUNNING || !c->have_frame || !c->vision.valid ||
         c->vision.confidence < CAR_MIN_CONFIDENCE ||
         (uint32_t)(now - c->vision.capture_ms) > CAR_FRAME_WARN_MS) return 0;
     zero_output(c);
+    c->launch_ms = 0U;
     c->mode = CAR_RUNNING; c->track = TRACK_NORMAL; c->fault = FAULT_NONE;
     c->last_valid_ms = c->vision.capture_ms;
     c->last_frame_ms = c->vision.capture_ms;
@@ -56,20 +91,27 @@ int Car_Start(Car *c, uint32_t now)
 void Car_Stop(Car *c) { c->mode = CAR_STOPPED; zero_output(c); }
 void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
 {
-    float meters_per_count, vl, vr, desired_speed, dt, error, raw_d;
+    float circumference, vl, vr, desired_speed, dt, error, raw_d;
     uint8_t good, fresh, gyro_fresh;
     /* 编码器增量换算为米每秒，滤波后的轮速供两轮 PI 使用。 */
-    meters_per_count = 3.14159265f * CAR_WHEEL_DIAMETER_M / CAR_COUNTS_PER_REV;
-    vl = dl * meters_per_count / CAR_DT;
-    vr = dr * meters_per_count / CAR_DT;
-    /* 轮速滤波系数 α 为无量纲比例 (0,1]，先保留 0.35；减小更平滑，也更滞后。 */
-    c->speed_l += 0.35f * (vl - c->speed_l);
-    c->speed_r += 0.35f * (vr - c->speed_r);
+    circumference = 3.14159265f * CAR_WHEEL_DIAMETER_M;
+    vl = dl * circumference / CAR_COUNTS_LEFT / CAR_DT;
+    vr = dr * circumference / CAR_COUNTS_RIGHT / CAR_DT;
+    /* 轮速滤波系数 α 为无量纲比例 (0,1]，见 CAR_SPEED_ALPHA；减小更平滑，也更滞后。 */
+    c->speed_l += CAR_SPEED_ALPHA * (vl - c->speed_l);
+    c->speed_r += CAR_SPEED_ALPHA * (vr - c->speed_r);
     c->distance_m += (fabsf(vl) + fabsf(vr)) * 0.5f * CAR_DT;
     if (c->mode != CAR_RUNNING) { zero_output(c); return; }
+#if CAR_ENABLE_SAFETY_FAULTS
     if (!c->have_frame || (uint32_t)(now - c->vision.capture_ms) > CAR_FRAME_STOP_MS) {
         fault_stop(c, FAULT_FRAME_TIMEOUT); return;
     }
+#else
+    if (!c->have_frame || (uint32_t)(now - c->vision.capture_ms) > 250U) {
+        zero_output(c);
+        return;
+    }
+#endif
     good = (uint8_t)(c->vision.valid && c->vision.confidence >= CAR_MIN_CONFIDENCE);
     gyro_fresh = (uint8_t)(c->gyro_valid && now - c->gyro_ms <= CAR_GYRO_MAX_AGE_MS);
     fresh = c->new_frame; c->new_frame = 0;
@@ -80,7 +122,7 @@ void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
             if (good && c->vision.cross_candidate && c->distance_m >= c->cooldown_until_m) {
                 if (c->cross_hits == 0) {
                     c->entry_x = c->have_derivative ? c->error_last : c->vision.error_x;
-                    c->held_omega = c->omega;
+                    c->held_omega = 0.0f;
                 }
                 /* 进路口确认 2 帧，增加帧数使误判更少，也会延后进入。 */
                 if (++c->cross_hits >= 2) {
@@ -89,16 +131,16 @@ void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
                     c->cross_gyro = gyro_fresh;
                     c->cross_yaw = 0.0f;
                     c->exit_hits = 0;
+                    c->omega = 0.0f;
                 }
             } else c->cross_hits = 0;
         } else if (c->track == TRACK_CROSS) {
             if (good && !c->vision.cross_candidate && !c->vision.corner_candidate &&
-                fabsf(c->vision.heading) < 0.45f &&
-                fabsf(c->vision.error_x - c->entry_x) <= CAR_CROSS_EXIT_ERROR &&
+                fabsf(c->vision.heading) < 0.65f &&
                 c->distance_m - c->cross_start_m > CAR_CROSS_ENTRY_FWD_M) {
-                /* 出口方向门槛 0.45 rad、确认 3 帧。门槛增大更宽松，帧数增大退出更迟。 */
-                if (++c->exit_hits >= 3) {
-                    c->track = TRACK_EXIT;
+                /* 放宽退出条件：连续 2 帧看到非十字直行线即可退出，避免死锁在 TRACK_CROSS。 */
+                if (++c->exit_hits >= 2) {
+                    c->track = TRACK_NORMAL;
                     c->cooldown_until_m = c->distance_m + CAR_CROSS_COOLDOWN_M;
                 }
             } else c->exit_hits = 0;
@@ -116,7 +158,10 @@ void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
                 CAR_STEER_KD * c->derivative - CAR_HEADING_KP * c->vision.heading,
                 -CAR_OMEGA_MAX, CAR_OMEGA_MAX);
             if (c->vision.sharp_turn != 0)
-                c->omega = -CAR_CORNER_OMEGA * c->vision.sharp_turn;
+                c->omega = -CAR_CORNER_OMEGA * (float)c->vision.sharp_turn;
+            /* 检测到十字候选时立刻抑制转向，防止在确认阶段就被横线带偏。 */
+            if (c->vision.cross_candidate)
+                c->omega = Control_Clamp(c->omega, -0.12f, 0.12f);
             c->error_last = error; c->have_derivative = 1;
         } else c->have_derivative = 0;
         c->last_frame_ms = c->vision.capture_ms;
@@ -124,25 +169,48 @@ void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
     if (c->track == TRACK_CROSS) {
         if ((uint32_t)(now - c->cross_start_ms) > CAR_CROSS_MAX_MS ||
             c->distance_m - c->cross_start_m > CAR_CROSS_MAX_M) {
+#if CAR_ENABLE_SAFETY_FAULTS
             fault_stop(c, FAULT_CROSS_TIMEOUT); return;
+#else
+            /* 关闭保护时必须自动退出回正常循迹，否则会永久死锁 omega=0 不再转弯。 */
+            c->track = TRACK_NORMAL;
+            c->cross_hits = c->exit_hits = 0;
+            c->cooldown_until_m = c->distance_m + CAR_CROSS_COOLDOWN_M;
+#endif
         }
-        /* 路口内沿用进路口时的转向趋势并限幅，同时继续检查视觉出口。 */
+        /* 路口内无陀螺仪保持时强制直行，避免把进路口瞬间的偏航放大成左转/右转。 */
         if (!gyro_fresh) c->cross_gyro = 0;
         if (c->cross_gyro) {
             c->cross_yaw += c->gyro_rad_s * CAR_DT;
             c->omega = Control_Clamp(-CAR_GYRO_CROSS_KP * c->cross_yaw, -0.5f, 0.5f);
-        } else c->omega = Control_Clamp(c->held_omega, -0.5f, 0.5f);
+        } else c->omega = 0.0f;
     }
     /* 十字中心可以短时遮挡，超过时限仍停车。 */
+#if CAR_ENABLE_SAFETY_FAULTS
     if (!good && now - c->last_valid_ms >
         (c->track == TRACK_CROSS ? CAR_CROSS_LOST_MS : CAR_LOST_STOP_MS)) {
         fault_stop(c, FAULT_LINE_LOST); return;
     }
+#else
+    /* 识别不到线时短时保留转向能力过急弯盲区，超过 300ms 立刻归零停稳，绝不无限疯转。 */
+    if (!good) {
+        if ((uint32_t)(now - c->last_valid_ms) > 300U) {
+            zero_output(c);
+            return;
+        }
+        c->omega = Control_Clamp(c->omega, -2.4f, 2.4f);
+    }
+#endif
     /* 上一拍有正向驱动，本拍仍没有正向脉冲就累加无反馈时间。 */
+    if (c->launch_ms < 600U) c->launch_ms += 5U;
+    c->moved_l = launch_count(c->moved_l, dl);
+    c->moved_r = launch_count(c->moved_r, dr);
     c->no_feedback_l_ms = feedback_age(c->no_feedback_l_ms, c->target_l, c->duty_l, dl);
     c->no_feedback_r_ms = feedback_age(c->no_feedback_r_ms, c->target_r, c->duty_r, dr);
-    if (c->no_feedback_l_ms >= CAR_STALL_TIMEOUT_MS) { fault_stop(c, FAULT_ENCODER_LEFT); return; }
-    if (c->no_feedback_r_ms >= CAR_STALL_TIMEOUT_MS) { fault_stop(c, FAULT_ENCODER_RIGHT); return; }
+#if CAR_ENABLE_SAFETY_FAULTS
+    if (c->no_feedback_l_ms >= (c->moved_l >= 4 ? CAR_STALL_TIMEOUT_MS : CAR_FIRST_FEEDBACK_MS)) { fault_stop(c, FAULT_ENCODER_LEFT); return; }
+    if (c->no_feedback_r_ms >= (c->moved_r >= 4 ? CAR_STALL_TIMEOUT_MS : CAR_FIRST_FEEDBACK_MS)) { fault_stop(c, FAULT_ENCODER_RIGHT); return; }
+#endif
     desired_speed = CAR_SPEED_STRAIGHT;
     if (c->vision.corner_candidate || fabsf(c->omega) > 1.0f)
         desired_speed = CAR_SPEED_CORNER;
@@ -151,9 +219,13 @@ void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
         desired_speed = CAR_SPEED_CORNER;
     c->base_speed = Control_Ramp(c->base_speed, desired_speed,
         desired_speed > c->base_speed ? CAR_ACCEL_MPS2 : CAR_DECEL_MPS2, CAR_DT);
-    Control_Mix(c->base_speed, c->omega, CAR_WHEEL_BASE_M, CAR_SPEED_MAX,
+    Control_Mix(c->base_speed, c->launch_ms < 250U ? c->omega * c->launch_ms / 250.0f : c->omega, CAR_WHEEL_BASE_M, CAR_SPEED_MAX,
                 &c->target_l, &c->target_r);
     /* 两轮 PI 每 5 ms 用最新轮速更新一次，沿用最近一次算出的运动目标。 */
     c->duty_l = PI_Step(&c->left_pi, c->target_l, c->speed_l, CAR_DT);
     c->duty_r = PI_Step(&c->right_pi, c->target_r, c->speed_r, CAR_DT);
+    if (good && (uint32_t)(now - c->vision.capture_ms) <= CAR_FRAME_WARN_MS) {
+        c->duty_l = first_drive(c->duty_l, c->target_l, c->launch_ms, c->moved_l, c->no_feedback_l_ms);
+        c->duty_r = first_drive(c->duty_r, c->target_r, c->launch_ms, c->moved_r, c->no_feedback_r_ms);
+    }
 }

@@ -22,6 +22,8 @@ typedef struct {
     float error_last, derivative, omega, held_omega, base_speed;
     float target_l, target_r, duty_l, duty_r;
     float entry_x, gyro_rad_s, cross_yaw;
+    uint8_t moved_l, moved_r;
+    uint32_t launch_ms;
 } Car;
 void Car_Init(Car *car);
 /* 前台经 Board_SubmitVision() 在短临界区发布结果；Car_Tick5ms() 由 TIM7 调用。 */

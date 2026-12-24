@@ -101,7 +101,7 @@ Keil 全编译（Rebuild）：**0 Error(s), 0 Warning(s)**
 
 ---
 
-## 九、核心板“插线 SPI-LCD” 5 针接口（当前默认，3 线 9 位模式）
+## 九、核心板“插线 SPI-LCD” 5 针接口（备用方案，3 线 9 位模式）
 
 核心板 USB-C 旁边的黄色 5 针排针（丝印 CLK / DIO / CS / GND / +5V）用于插线连接 1.54 寸 240x240 ST7789 小屏。它只有 3 根信号线，没有 DC 和背光引脚，所以走 ST7789 的 3 线 9 位串行接口：每个字节 = 1 位 D/C（0=命令，1=数据）+ 8 位数据，高位在前。
 
@@ -144,10 +144,58 @@ Keil 全编译（Rebuild）：**0 Error(s), 0 Warning(s)**
 
 `CameraPage_BootScreen(head, l1..l4, head_color, body_color)` 可随时在 main 里复用，显示 1 行标题（最多 19 字符）+ 4 行正文（每行最多 30 字符），全是 ASCII。
 
-### 上电看不到屏幕内容时排查顺序
+### 上电看不到屏幕内容时排查顺序（3 线 5 针屏）
 
 1. 确认 5 根线顺序：排针丝印 `CLK / DIO / CS / GND / +5V`，屏幕模块同名对接（模块 SCL 接 CLK，SDA/DIN 接 DIO，VCC 接 +5V，GND 接 GND）。插反、错位会白屏或不亮。
 2. 断电用万用表通断档确认核心板 CLK<->PB3、DIO<->PB5、CS<->PA15 没有接反/断路；若核心板 5 针座实际走了别的 IO，以实测为准改 `lcd_spi_154.h` 里的引脚宏。
-3. 确认 `LCD_SPI_3WIRE` 是 1；只有旧的 8 针 4 线 FPC 屏才改 0，并接 DC=PD13、BLK=PD12。
+3. 本节方案要求 `LCD_SPI_3WIRE` 为 1 且屏幕是 5 针 3 线 9 位屏；8 针 4 线屏见第十章（当前实车默认）。
 4. 屏幕完全不亮先看背光：插线屏背光由模块自己常亮，不亮查 +5V/GND。
 5. 背光亮但白屏/花屏：先把 `SPI_BaudRatePrescaler_2`（21MHz）改成 `SPI_BaudRatePrescaler_4` 降速验证；再核对模块是否为 ST7789 240x240、3 线 9 位。
+
+---
+
+---
+
+## 十、实车最终接线：鹿小班 1.54 寸屏 10 针 FPC 直插核心板（当前默认，LCD_SPI_3WIRE = 0）
+
+### 10.1 实车连接方式（2026-12-23 第二次核对照片）
+
+- 屏幕背面是“鹿小班 LUXIAOBAN”转接板，顶部有 8 个未焊排针的测试焊盘，丝印为：**3V3 / GND / SCL / GND / SDA / DC / CS / BL**（没有 RES，两个 GND，标准 4 线 SPI）。
+- 转接板下方是 10 针 FPC 座（丝印 10..1），白色 10 芯 FPC 排线另一端直接插在**核心板的白色 FPC 座“SPI-LCD”**上。这才是这套核心板/屏幕的原生连接方式，10 根线里已经包含 3V3、GND、SCL、SDA、DC、CS、BL 等全部信号，**不需要再飞线**。
+- 核心板黄色 5 针排针（CLK/DIO/CS/GND/+5V）是同一组 SPI 信号的另一种插线引出方式，FPC 方案不用它。
+- 底板 H1（2x9）仍然是摄像头 DCMI 接口；实拍里车上的 8 根彩虹线是原有摄像头线束，保持不动。屏幕转接板顶部的 8 个测试焊盘没有焊排针，屏幕只通过 10 针 FPC 连接。
+
+### 10.2 信号与引脚对应（与原厂驱动 LXB 一致）
+
+| 屏幕信号（转接板焊盘丝印） | STM32 引脚 | 说明 |
+|---|---|---|
+| SCL | PB3 | SPI3_SCK，AF6 |
+| SDA | PB5 | SPI3_MOSI，AF6，单线只发 |
+| CS | PA15 | 普通 GPIO，低有效 |
+| DC | PD13 | 普通 GPIO，0=命令 1=数据 |
+| BL | PD12 | 高电平开背光（初始化末尾拉高） |
+| 3V3 | 3.3V | 由核心板 FPC 座供电 |
+| GND | GND | 由核心板 FPC 座供电 |
+
+- 这 5 个 IO 在底板原理图 P1 上都是悬空的（无底板网络冲突），只在核心板 FPC 座内部走线。
+- 屏幕没有 RES 引脚：`SPI_LCD_Init()` 开头 50ms 等待 + SWRESET(0x01) + 150ms 软件复位。
+
+### 10.3 之前不亮的原因
+
+1. 第一次改造按“5 针 3 线 9 位”写（`LCD_SPI_3WIRE = 1`），没有驱动 DC，而这块 10 针 FPC 屏是 4 线 SPI（需要 DC）。
+2. 第二次改造按“8 针排线飞线”把 DC/BLK 改到了 PC10/PC11，但实际屏是通过 10 针 FPC 直插核心板 SPI-LCD 座，DC/BLK 走的是 PD13/PD12，所以仍不会亮。
+3. 正确配置：`LCD_SPI_3WIRE = 0` + 原厂引脚 SCK=PB3、SDA=PB5、CS=PA15、DC=PD13、BL=PD12。
+
+### 10.4 本轮代码改动
+
+- `lcd_spi_154.h`：`LCD_SPI_3WIRE = 0`；DC=PD13、BLK=PD12（恢复原厂引脚）；SCK=PB3、SDA=PB5、CS=PA15。
+- `lcd_spi_154.c`：SPI3 分频 4（10.5MHz，跑通后可改回 `SPI_BaudRatePrescaler_2` 21MHz）；`SPI_LCD_Init()` 开头统一 50ms + 拉低 CS + SWRESET(0x01) + 150ms；初始化末尾 `LCD_Backlight_ON`（PD12）。
+- `MY/main.c`：启动页第二行 `LCD: SPI3 4WIRE 240x240`。
+
+### 10.5 10 针 FPC 直插后的上电检查顺序
+
+1. 确认 FPC 排线两端都插到底、锁扣压紧、蓝边/金手指方向没有插反或错位（核心板座和屏幕座各有一个锁扣）；断电万用表量 FPC 的 3V3 与 GND 不短路。
+3. 上电：背光应先亮（PD12 被拉高），屏幕出现 `CAMERA MONITOR / LCD: SPI3 4WIRE 240x240 / CAM: INITIALIZING...`，随后因摄像头未接显示红色 `CAMERA INIT FAILED ... SYSTEM HALTED`——能显示这一页就说明 LCD 已通。
+4. 若背光不亮：检查 FPC 是否插反/错位，量 PD12 是否有高电平输出（或 FPC 对应 BL 脚）。
+5. 若背光亮但全黑/花屏：确认 FPC 方向、确认屏幕确实是 ST7789 240x240；可把分频改为 `SPI_BaudRatePrescaler_8` 再试。
+6. 若画面方向或颜色不对：调 `LCD_SetDirection()` 或初始化里的 0x36 / 0x21 指令，不影响“摄像头初始化成功”的监视功能。

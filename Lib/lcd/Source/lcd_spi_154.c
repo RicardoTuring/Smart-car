@@ -144,7 +144,7 @@ void LCD_SPI_Config(void)
 
 // SPI3 挂载在APB1总线，总线时钟42MHz	
 // 设置为2分频，得到21MHz的SPI驱动时钟
-	SPI_InitStructure.SPI_BaudRatePrescaler 	= SPI_BaudRatePrescaler_2;	// 2分频
+	SPI_InitStructure.SPI_BaudRatePrescaler 	= SPI_BaudRatePrescaler_4;	// 4分频=10.5MHz（杜邦线更稳；跑通后可改回 2 分频 21MHz）
 	
 	SPI_InitStructure.SPI_FirstBit 				= SPI_FirstBit_MSB;			// 先发送高位
 	SPI_InitStructure.SPI_CRCPolynomial 		= 7;								// CRC校验项，这里用不到
@@ -383,14 +383,12 @@ void SPI_LCD_Init(void)
  	LCD_GPIO_Config();	// 初始化IO口
 	LCD_SPI_Config();		// 初始化SPI配置
 	
-#if LCD_SPI_3WIRE
-	/* 插线 5 针屏没有引出 RES 引脚：上电先等模块电源稳定，再发一次 SWRESET 软件复位 */
+	/* 8 针屏 RES 直接接 3.3V（没有接 MCU 引脚）：先等电源稳定，再发一次 SWRESET 软件复位 */
 	LCD_Delay(50);
+	LCD_CS_L;					// 4 线模式下命令/数据不会自己拉 CS，先选中
 	LCD_WriteCommand(0x01);		// SWRESET 软件复位
 	LCD_Delay(150);				// 等待复位完成（ST7789 要求 120ms 以上）
-#else
-	LCD_Delay(5);		   // 屏幕刚完成复位时（包括上电复位），需要等待5ms才能发送指令
-#endif	
+	LCD_CS_H;
 	LCD_CS_L;	// 片选拉低，使能IC，开始通信
 
  	LCD_WriteCommand(0x36);       // 显存访问控制 指令，用于设置访问显存的方式
@@ -482,7 +480,7 @@ void SPI_LCD_Init(void)
  	LCD_SetColor(LCD_WHITE);               // 设置画笔色  
 	LCD_Clear();                           // 清屏
 
-   LCD_SetAsciiFont(&ASCII_Font24);       // 设置默认字体
+   LCD_SetAsciiFont(&ASCII_Font16);       // 设置默认字体
    LCD_ShowNumMode(Fill_Zero);	      	// 设置变量显示模式，多余位填充空格还是填充0
 
 // 全部设置完毕之后，打开背光	
@@ -636,7 +634,7 @@ void LCD_SetDirection(uint8_t direction)
 *
 *	函数功能:	设置ASCII字体，可选择使用 3216/2412/2010/1608/1206 五种大小的字体
 *
-*	说    明:	1. 使用示例 LCD_SetAsciiFont(&ASCII_Font24) ，即设置 2412的 ASCII字体
+*	说    明:	1. 使用示例 LCD_SetAsciiFont(&ASCII_Font16) ，即设置 2412的 ASCII字体
 *					2. 相关字模存放在 lcd_fonts.c 			
 *
 *****************************************************************************************************************************************/
@@ -771,7 +769,7 @@ void LCD_DrawPoint(uint16_t x,uint16_t y,uint32_t color)
 *
 *	函数功能:	在指定坐标显示指定的字符
 *
-*	说    明:	1. 可设置要显示的字体，例如使用 LCD_SetAsciiFont(&ASCII_Font24) 设置为 2412的ASCII字体
+*	说    明:	1. 可设置要显示的字体，例如使用 LCD_SetAsciiFont(&ASCII_Font16) 设置为 2412的ASCII字体
 *					2.	可设置要显示的颜色，例如使用 LCD_SetColor(0xff0000FF) 设置为蓝色
 *					3. 可设置对应的背景色，例如使用 LCD_SetBackColor(0x000000) 设置为黑色的背景色
 *					4. 使用示例 LCD_DisplayChar( 10, 10, 'a') ，在坐标(10,10)显示字符 'a'
@@ -783,7 +781,9 @@ void LCD_DisplayChar(uint16_t x, uint16_t y,uint8_t c)
 	uint16_t  index = 0, counter = 0 ,i = 0, w = 0;		// 计数变量
    uint8_t   disChar;		//存储字符的地址
 
-	c = c - 32; 	// 计算ASCII字符的偏移
+	if (c >= 'a' && c <= 'z') c -= 32;
+    if (c < 32 || c > 95) c = '?';
+    c = c - 32; 	// 计算ASCII字符的偏移
 	
 	LCD_CS_L;	// 片选拉低，使能IC
 
@@ -824,7 +824,7 @@ void LCD_DisplayChar(uint16_t x, uint16_t y,uint8_t c)
 *
 *	函数功能:	在指定坐标显示指定的字符串
 *
-*	说    明:	1. 可设置要显示的字体，例如使用 LCD_SetAsciiFont(&ASCII_Font24) 设置为 2412的ASCII字体
+*	说    明:	1. 可设置要显示的字体，例如使用 LCD_SetAsciiFont(&ASCII_Font16) 设置为 2412的ASCII字体
 *					2.	可设置要显示的颜色，例如使用 LCD_SetColor(0x0000FF) 设置为蓝色
 *					3. 可设置对应的背景色，例如使用 LCD_SetBackColor(0x000000) 设置为黑色的背景色
 *					4. 使用示例 LCD_DisplayString( 10, 10, "LXB") ，在起始坐标为(10,10)的地方显示字符串"LXB"
@@ -864,7 +864,7 @@ void LCD_SetTextFont(pFONT *fonts)
 		case 12:	LCD_AsciiFonts = &ASCII_Font12;	break;	// 设置ASCII字符的字体为 1206
 		case 16:	LCD_AsciiFonts = &ASCII_Font16;	break;	// 设置ASCII字符的字体为 1608
 		case 20:	LCD_AsciiFonts = &ASCII_Font20;	break;	// 设置ASCII字符的字体为 2010	
-		case 24:	LCD_AsciiFonts = &ASCII_Font24;	break;	// 设置ASCII字符的字体为 2412
+		case 24:	LCD_AsciiFonts = &ASCII_Font16;	break;	// 设置ASCII字符的字体为 2412
 		case 32:	LCD_AsciiFonts = &ASCII_Font32;	break;	// 设置ASCII字符的字体为 3216		
 		default: break;
 	}
@@ -999,7 +999,7 @@ void LCD_ShowNumMode(uint8_t mode)
 *
 *	函数功能:	在指定坐标显示指定的整数变量
 *
-*	说    明:	1. 可设置要显示的字体，例如使用 LCD_SetAsciiFont(&ASCII_Font24) 设置为的ASCII字符字体
+*	说    明:	1. 可设置要显示的字体，例如使用 LCD_SetAsciiFont(&ASCII_Font16) 设置为的ASCII字符字体
 *					2.	可设置要显示的颜色，例如使用 LCD_SetColor(0x0000FF) 设置为蓝色
 *					3. 可设置对应的背景色，例如使用 LCD_SetBackColor(0x000000) 设置为黑色的背景色
 *					4. 使用示例 LCD_DisplayNumber( 10, 10, a, 5) ，在坐标(10,10)显示指定变量a,总共5位，多余位补0或空格，
@@ -1041,7 +1041,7 @@ void  LCD_DisplayNumber( uint16_t x, uint16_t y, int32_t number, uint8_t len)
 *
 *	函数功能:	在指定坐标显示指定的变量，包括小数
 *
-*	说    明:	1. 可设置要显示的字体，例如使用 LCD_SetAsciiFont(&ASCII_Font24) 设置为的ASCII字符字体
+*	说    明:	1. 可设置要显示的字体，例如使用 LCD_SetAsciiFont(&ASCII_Font16) 设置为的ASCII字符字体
 *					2.	可设置要显示的颜色，例如使用 LCD_SetColor(0x0000FF) 设置为蓝色
 *					3. 可设置对应的背景色，例如使用 LCD_SetBackColor(0x000000) 设置为黑色的背景色
 *					4. 使用示例 LCD_DisplayDecimals( 10, 10, a, 5, 3) ，在坐标(10,10)显示字变量a,总长度为5位，其中保留3位小数
@@ -1578,41 +1578,11 @@ void LCD_DisplayImage565(uint16_t x, uint16_t y, uint16_t width, uint16_t height
 
 
 /* Gray8 -> RGB565 lookup: keep the SPI stream continuous without a frame-sized RGB buffer. */
-static const uint16_t LCD_Gray565Lut[256] =
+static uint16_t gray565(uint8_t v)
 {
-    0x0000, 0x0000, 0x0000, 0x0000, 0x0020, 0x0020, 0x0020, 0x0020,
-    0x0841, 0x0841, 0x0841, 0x0841, 0x0861, 0x0861, 0x0861, 0x0861,
-    0x1082, 0x1082, 0x1082, 0x1082, 0x10A2, 0x10A2, 0x10A2, 0x10A2,
-    0x18C3, 0x18C3, 0x18C3, 0x18C3, 0x18E3, 0x18E3, 0x18E3, 0x18E3,
-    0x2104, 0x2104, 0x2104, 0x2104, 0x2124, 0x2124, 0x2124, 0x2124,
-    0x2945, 0x2945, 0x2945, 0x2945, 0x2965, 0x2965, 0x2965, 0x2965,
-    0x3186, 0x3186, 0x3186, 0x3186, 0x31A6, 0x31A6, 0x31A6, 0x31A6,
-    0x39C7, 0x39C7, 0x39C7, 0x39C7, 0x39E7, 0x39E7, 0x39E7, 0x39E7,
-    0x4208, 0x4208, 0x4208, 0x4208, 0x4228, 0x4228, 0x4228, 0x4228,
-    0x4A49, 0x4A49, 0x4A49, 0x4A49, 0x4A69, 0x4A69, 0x4A69, 0x4A69,
-    0x528A, 0x528A, 0x528A, 0x528A, 0x52AA, 0x52AA, 0x52AA, 0x52AA,
-    0x5ACB, 0x5ACB, 0x5ACB, 0x5ACB, 0x5AEB, 0x5AEB, 0x5AEB, 0x5AEB,
-    0x630C, 0x630C, 0x630C, 0x630C, 0x632C, 0x632C, 0x632C, 0x632C,
-    0x6B4D, 0x6B4D, 0x6B4D, 0x6B4D, 0x6B6D, 0x6B6D, 0x6B6D, 0x6B6D,
-    0x738E, 0x738E, 0x738E, 0x738E, 0x73AE, 0x73AE, 0x73AE, 0x73AE,
-    0x7BCF, 0x7BCF, 0x7BCF, 0x7BCF, 0x7BEF, 0x7BEF, 0x7BEF, 0x7BEF,
-    0x8410, 0x8410, 0x8410, 0x8410, 0x8430, 0x8430, 0x8430, 0x8430,
-    0x8C51, 0x8C51, 0x8C51, 0x8C51, 0x8C71, 0x8C71, 0x8C71, 0x8C71,
-    0x9492, 0x9492, 0x9492, 0x9492, 0x94B2, 0x94B2, 0x94B2, 0x94B2,
-    0x9CD3, 0x9CD3, 0x9CD3, 0x9CD3, 0x9CF3, 0x9CF3, 0x9CF3, 0x9CF3,
-    0xA514, 0xA514, 0xA514, 0xA514, 0xA534, 0xA534, 0xA534, 0xA534,
-    0xAD55, 0xAD55, 0xAD55, 0xAD55, 0xAD75, 0xAD75, 0xAD75, 0xAD75,
-    0xB596, 0xB596, 0xB596, 0xB596, 0xB5B6, 0xB5B6, 0xB5B6, 0xB5B6,
-    0xBDD7, 0xBDD7, 0xBDD7, 0xBDD7, 0xBDF7, 0xBDF7, 0xBDF7, 0xBDF7,
-    0xC618, 0xC618, 0xC618, 0xC618, 0xC638, 0xC638, 0xC638, 0xC638,
-    0xCE59, 0xCE59, 0xCE59, 0xCE59, 0xCE79, 0xCE79, 0xCE79, 0xCE79,
-    0xD69A, 0xD69A, 0xD69A, 0xD69A, 0xD6BA, 0xD6BA, 0xD6BA, 0xD6BA,
-    0xDEDB, 0xDEDB, 0xDEDB, 0xDEDB, 0xDEFB, 0xDEFB, 0xDEFB, 0xDEFB,
-    0xE71C, 0xE71C, 0xE71C, 0xE71C, 0xE73C, 0xE73C, 0xE73C, 0xE73C,
-    0xEF5D, 0xEF5D, 0xEF5D, 0xEF5D, 0xEF7D, 0xEF7D, 0xEF7D, 0xEF7D,
-    0xF79E, 0xF79E, 0xF79E, 0xF79E, 0xF7BE, 0xF7BE, 0xF7BE, 0xF7BE,
-    0xFFDF, 0xFFDF, 0xFFDF, 0xFFDF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF
-};
+    return (uint16_t)(((v & 248U)<<8) | ((v & 252U)<<3) | (v>>3));
+}
+
 
 /*****************************************************************************************
 * Gray8 display: set one window and stream RGB565 pixels in a single transaction.
@@ -1649,7 +1619,7 @@ void LCD_DisplayGray8(uint16_t x, uint16_t y, uint16_t width, uint16_t height, c
             row = image + (uint32_t)row_index * width;
             for (col = 0; col < draw_width; col++)
             {
-                pixel = LCD_Gray565Lut[row[col]];
+                pixel = gray565(row[col]);
                 d[k++] = (uint8_t)(pixel >> 8);
                 d[k++] = (uint8_t)pixel;
                 if (k == 8U)
@@ -1684,7 +1654,7 @@ void LCD_DisplayGray8(uint16_t x, uint16_t y, uint16_t width, uint16_t height, c
         row = image + (uint32_t)row_index * width;
         for (col = 0; col < draw_width; col++)
         {
-            LCD_SPI->DR = LCD_Gray565Lut[row[col]];
+            LCD_SPI->DR = gray565(row[col]);
             while ((LCD_SPI->SR & SPI_I2S_FLAG_TXE) == 0);
         }
     }
@@ -1753,7 +1723,7 @@ void LCD_DisplayGray8Edges(uint16_t x, uint16_t y, uint16_t width, uint16_t heig
         LCD_EdgeSpan(right,row_index,width,height,radius,&right_lo,&right_hi);
         for (col = 0; col < draw_width; col++)
         {
-            pixel=LCD_Gray565Lut[row[col]];
+            pixel=gray565(row[col]);
             if ((int)col>=left_lo && (int)col<=left_hi) { pixel=left_color; }
             if ((int)col>=right_lo && (int)col<=right_hi) { pixel=right_color; }
             LCD_SPI->DR = pixel;
@@ -1929,7 +1899,7 @@ static void LCD_GrayLinesRow(uint16_t *pixels,const uint8_t *image,uint16_t row_
     LCD_EdgeSpan(right,row_index,width,height,radius,&right_lo,&right_hi);
     LCD_EdgeSpan(middle,row_index,width,height,0U,&middle_lo,&middle_hi);
     for (col=0;col<draw_width;col++) {
-        uint16_t pixel=LCD_Gray565Lut[row[col]];
+        uint16_t pixel=gray565(row[col]);
         if ((int)col>=left_lo && (int)col<=left_hi) { pixel=left_color; }
         if ((int)col>=right_lo && (int)col<=right_hi) { pixel=right_color; }
         if ((int)col>=middle_lo && (int)col<=middle_hi) { pixel=middle_color; }
@@ -2121,7 +2091,7 @@ void LCD_DisplayGray8Rotated(uint16_t x, uint16_t y, uint16_t width, uint16_t he
                     {
                         source_index = (uint32_t)c * width + (width - 1U - row);
                     }
-                    pixel = LCD_Gray565Lut[image[source_index]];
+                    pixel = gray565(image[source_index]);
                 }
 
                 d[k++] = (uint8_t)(pixel >> 8);
@@ -2182,7 +2152,7 @@ void LCD_DisplayGray8Rotated(uint16_t x, uint16_t y, uint16_t width, uint16_t he
                 /* 源行 = 目标行，源列 = 源宽 - 1 - 目标行。 */
                 source_index = (uint32_t)col * width + (width - 1U - row);
             }
-            LCD_SPI->DR = LCD_Gray565Lut[image[source_index]];
+            LCD_SPI->DR = gray565(image[source_index]);
             while ((LCD_SPI->SR & SPI_I2S_FLAG_TXE) == 0);
         }
 

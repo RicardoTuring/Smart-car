@@ -1814,15 +1814,8 @@ status_enum CAM_CaptureFrame (uint8 *buffer, uint32 buffer_size, uint32 timeout_
         cam_dcmi_buffer = capture_buffer;
         cam_dcmi_bytes = capture_bytes;
     }
-    // 完整160x120直接接收；只有小窗口使用DCMI中心裁剪。
-    if (cam_width == CAM_SENSOR_WIDTH && cam_height == CAM_SENSOR_HEIGHT)
-    {
-        result = Camera_DcmiCropDisable();
-    }
-    else
-    {
-        result = Camera_DcmiSetCrop(cam_offset_x, cam_offset_y, cam_width, cam_height);
-    }
+    /* Enforce exactly 320 bytes per line and 120 lines, including full frames. */
+    result = Camera_DcmiSetCrop(cam_offset_x, cam_offset_y, cam_width, cam_height);
     if (STATUS_OK != result) { return result; }
     result = Camera_DcmiCaptureFrame(timeout_ms);
     if (STATUS_OK != result) { return result; }                  // 失败时不把半帧转换为有效灰度图

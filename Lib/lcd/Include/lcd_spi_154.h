@@ -39,15 +39,17 @@
 #define  Fill_Zero  0		//填充0
 #define  Fill_Space 1		//填充空格
 /*------------------------------ SPI 接口模式（按屏幕接线选择，重要） ------------------------------
- * 核心板“插线 SPI-LCD”黄色 5 针排针：CLK / DIO / CS / GND / +5V，
- * 对应 1.54 寸 240x240 ST7789 模块的 3 线 9 位 SPI：
- *   每个字节 = 1 位 D/C（0 命令 / 1 数据）+ 8 位数据，高位在前，没有独立 DC 引脚。
- * 引脚沿用 SPI3：CLK=PB3，DIO=PB5(MOSI)，CS=PA15；不需要 DC(PD13) / BLK(PD12)。
+ * 当前实车方案（鹿小班 1.54 寸 240x240 ST7789 模块，4 线 SPI，10 针 FPC 排线直插核心板）：
+ *   10 针 FPC 排线一端插屏幕“鹿小班”转接板（丝印 10..1），另一端插核心板白色 FPC 座“SPI-LCD”。
+ *   屏幕转接板 8 个测试焊盘（未焊排针，仅用来看信号定义）：
+ *   3V3 / GND / SCL / GND / SDA / DC / CS / BL（没有 RES，靠 SWRESET 软件复位）
+ *   对应 STM32（与核心板 FPC 座走线一致，来自原厂驱动 LXB）：
+ *   SCL=PB3(SPI3_SCK)  SDA=PB5(SPI3_MOSI)  CS=PA15  DC=PD13  BL=PD12
+ *   （核心板黄色 5 针排针 CLK/DIO/CS/GND/+5V 是同一组 SPI 信号的插线引出，FPC 方案不用它。）
  *
- * LCD_SPI_3WIRE = 1：3 线 9 位模式（插线 5 针小屏）
- * LCD_SPI_3WIRE = 0：4 线模式（默认，Type-C 旁的 FPC 排线屏，需要 DC=PD13、BLK=PD12）
- * 3 线模式下可用：SPI_LCD_Init / LCD_Clear / LCD_ClearRect / LCD_FillRect /
- *   LCD_DisplayString（含 ASCII 字库）/ LCD_DrawPoint / LCD_DisplayGray8 / LCD_DisplayGray8Rotated。
+ * LCD_SPI_3WIRE = 0：4 线 SPI（当前默认，8 针/10 针 FPC 屏：SCL/SDA/DC/CS/BL）
+ * LCD_SPI_3WIRE = 1：3 线 9 位 SPI（备用，仅适配只有 CLK/DIO/CS 的 5 针 1.54 寸屏）
+ * 4 线模式使用 DC=PD13、BLK=PD12；3 线模式不占用这两个脚。
  * 带 DMA 行流送的 LCD_Display*Lines / *Edges 接口只支持 4 线模式。
  */
 #define LCD_SPI_3WIRE	0
@@ -199,11 +201,11 @@ void  LCD_ShowGray8(uint16_t x, uint16_t y, uint16_t width, uint16_t height, con
 #define 	LCD_CS_PORT      				GPIOA                 			// CS引脚用到的端口 
 #define 	GPIO_LCD_CS_CLK     			RCC_AHB1Periph_GPIOA				// CS引脚IO口时钟
 
-#define  LCD_DC_PIN						GPIO_Pin_13				         // 数据指令选择  引脚				
-#define	LCD_DC_PORT						GPIOD									// 数据指令选择  GPIO端口
-#define 	GPIO_LCD_DC_CLK     			RCC_AHB1Periph_GPIOD				// 数据指令选择  GPIO时钟 	
+#define  LCD_DC_PIN						GPIO_Pin_13		         // 数据指令选择 引脚：核心板 FPC 座走线（原厂驱动）PD13
+#define	LCD_DC_PORT						GPIOD									// 数据指令选择 GPIO端口
+#define 	GPIO_LCD_DC_CLK     			RCC_AHB1Periph_GPIOD				// 数据指令选择 GPIO时钟 	
 
-#define  LCD_Backlight_PIN				GPIO_Pin_12				         // 背光  引脚				
+#define  LCD_Backlight_PIN				GPIO_Pin_12		         // 背光 引脚：核心板 FPC 座走线（原厂驱动）PD12
 #define	LCD_Backlight_PORT			GPIOD									// 背光 GPIO端口
 #define 	GPIO_LCD_Backlight_CLK     RCC_AHB1Periph_GPIOD				// 背光 GPIO时钟 	
 
