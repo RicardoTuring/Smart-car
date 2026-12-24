@@ -1,0 +1,176 @@
+# ===== Keil MDK 编译中间产物（可重建，不入库）=====
+*.o
+*.d
+*.crf
+*.dep
+*.lnp
+*.iex
+*.axf
+*.sct
+*.build_log.htm
+*.htm
+*.map
+*.lst
+**/Objects/*.hex
+Project/JLinkSettings.ini
+EventRecorderStub.scvd
+
+# ===== 个人 IDE / 调试配置 =====
+*.uvguix.*
+*.uvoptx
+*.dbgconf
+.vscode/
+Project/.vscode/
+
+# ===== 本地备份文件 =====
+*.bak
+*.bak_*
+*.orig
+*~
+
+# ===== agent 过程产物：整类不入库（只保留规则说明）=====
+# agent/ 放每一轮任务的中间快照、主机回归可执行文件、核对日志等。
+# 体积大、可重建、不是交付物；要清理直接整个删掉（先确认没有脚本还依赖它）。
+agent/*
+!agent/README.md
+
+# ===== 脚本缓存 =====
+__pycache__/
+*.pyc
+nul.log
+
+# ===== 交付固件白名单：30FPS、旋转例程与上一版全视野单帧 =====
+!Project/Objects/STM32F407_gray8_30fps.hex
+!Project/Objects/STM32F407_fullview_gray8.hex
+
+# 摄像头例程（清屏后纯图像显示，旋转方向由 lcd_spi_154.h 的宏决定）
+!Project/Objects/STM32F407_gray8_cleanmain.hex
+
+# 诊断固件：不旋转、直接显示原始灰度帧，用于和旋转版对照（本地诊断，不入库）
+Project/Objects/STM32F407_gray8_RAW_diag.hex
+
+# 灰排线花屏诊断：先显示固定灰度条，再显示实时摄像头帧
+!Project/Objects/STM32F407_camera_ribbon_diag.hex
+!Project/Objects/STM32F407_camera_ribbon_15fps_diag.hex
+!Project/Objects/STM32F407_camera_uart_15fps_diag.hex
+!Project/Objects/STM32F407_camera_uart_30fps_drive4_diag.hex
+!Project/Objects/STM32F407_camera_uart_30fps_drive1_diag.hex
+
+# 50FPS实验固件（尚待实板验证）
+!Project/Objects/STM32F407_gray8_50fps_exp.hex
+
+# 50FPS固定曝光试验（约5ms / 1x）
+!Project/Objects/STM32F407_gray8_50fps_fixed.hex
+
+# 统一参数/微秒曝光接口版，当前默认50FPS
+!Project/Objects/STM32F407_gray8_config_api.hex
+
+# 常用参数置顶、曝光行数与YUV/RGB选择版
+!Project/Objects/STM32F407_gray8_rows_config.hex
+
+# 摄像头例程（逐飞风格精简 main，居中旋转显示）
+!Project/Objects/STM32F407_gray8_cleanmain.hex
+
+# 电机例程：AT8236 驱动 N20 减速电机，20% 占空比开环测试（慢衰减）
+!Project/Objects/STM32F407_motor_20duty.hex
+
+# OV5640 手动低速 DVP 修复候选（待实板验收；两版仅采样沿不同）
+!Project/Objects/STM32F407_ov5640_dvp8_falling.hex
+!Project/Objects/STM32F407_ov5640_dvp8_rising.hex
+
+# OV5640 微雪配置转 Gray8（待实板验收）
+!Project/Objects/STM32F407_ov5640_waveshare_gray8.hex
+
+# OV5640 单帧同步 Gray8 与同帧原始数据诊断（待实板验收）
+!Project/Objects/STM32F407_ov5640_snapshot_gray8.hex
+
+# OV5640 应用30FPS目标测试版（sensor约60FPS，待串口实测）
+!Project/Objects/STM32F407_ov5640_30fps_gray8_test.hex
+
+# OV5640 同页灰度/FPS状态及帧尾异常快速恢复版
+!Project/Objects/STM32F407_ov5640_live_v2.hex
+!Project/Objects/STM32F407_ov5640_live_v3.hex
+!Project/Objects/STM32F407_ov5640_tail_diag.hex
+!Project/Objects/STM32F407_ov5640_edge_test.hex
+
+# OV5640 split-phase 60 FPS capture / 15 FPS preview trial
+!Project/Objects/STM32F407_ov5640_capture60_preview15.hex
+
+!Project/Objects/STM32F407_ov5640_sync_probe.hex
+
+!Project/Objects/STM32F407_ov5640_sync_trace.hex
+
+!Project/Objects/STM32F407_ov5640_ahead60.hex
+
+# 主界面只保留图像（2026-10-03，待烧写验证）
+!Project/Objects/STM32F407_image_only.hex
+
+# 串口开环电压阶跃采集，12.6V供电（2026-10-03，待板测）
+!Project/Objects/STM32F407_motor_uart_step.hex
+!Project/Objects/STM32F407_startup_fix.hex
+!Project/Objects/STM32F407_left_reverse.hex
+!Project/Objects/STM32F407_ladrc.hex
+!Project/Objects/STM32F407_ladrc_scope.hex
+!Project/Objects/STM32F407_ladrc_config_fix.hex
+!Project/Objects/STM32F407_ladrc_full.hex
+!Project/Objects/STM32F407_ladrc_second.hex
+!Project/Objects/STM32F407_ladrc_second_fast.hex
+!Project/Objects/STM32F407_speed_equals.hex
+!Project/Objects/STM32F407_ladrc_zero_default.hex
+!Project/Objects/STM32F407_speed_float.hex
+
+# Gray8 track edges, red left / green right (board validation pending)
+!Project/Objects/STM32F407_track_edges.hex
+
+# Full-image undistortion preparation, uncalibrated/pass-through
+!Project/Objects/STM32F407_undistort_pending.hex
+
+# Manual whole-image lens correction, adjustable defaults (board validation pending)
+!Project/Objects/STM32F407_undistort_manual.hex
+
+# Reflection thresholds and missing-edge border fallback (board validation pending)
+!Project/Objects/STM32F407_track_reflection.hex
+
+# Weak-edge continuation and stale-prediction reacquisition
+!Project/Objects/STM32F407_track_recovery.hex
+
+# Independent single-edge recovery with local contrast validation
+!Project/Objects/STM32F407_track_independent.hex
+
+# Multi-row grayscale evidence for short horizontal glare; original LCD joins retained
+!Project/Objects/STM32F407_track_multiline.hex
+
+# Yellow midline with fallback EST and signed LCD error (board validation pending)
+!Project/Objects/STM32F407_track_center.hex
+
+# Signed full-height error sum, including missing-edge fallback
+!Project/Objects/STM32F407_track_center_sum.hex
+
+# Vision PD differential rpm mixed with base speed, existing LADRC wheel loops
+!Project/Objects/STM32F407_line_follow_pd.hex
+
+# Power-on PD follow after camera ready + first valid frame; no UART dependency
+!Project/Objects/STM32F407_line_follow_autostart.hex
+
+# Follow-mode frame/timing automatic-stop guards disabled by user request
+!Project/Objects/STM32F407_line_follow_no_stop.hex
+
+# Otsu direct binary + three-overlay row DMA, measured FPS diagnostics
+!Project/Objects/STM32F407_track_otsu_dma.hex
+
+# LCD DMA row-abort fix with complete-frame CPU fallback
+!Project/Objects/STM32F407_track_otsu_dma_fix.hex
+
+# PB10 active-low debounced toggle; LCD pauses only while running
+!Project/Objects/STM32F407_pb10_toggle.hex
+
+# Main loop displays tracking only (binary track + red/green/yellow lines); control code kept but not scheduled
+!Project/Objects/STM32F407_track_display.hex
+
+# OV7670 gray tracking display: live grayscale + red/green/yellow lines, control interrupts off (2026-10-27)
+!Project/Objects/STM32F407_ov7670_gray_track.hex
+
+# OV5640 explicit frame-finish flag and foreground processing (2026-10-29, board validation pending)
+!Project/Objects/STM32F407_ov5640_finish_flag.hex
+# 2026-10-30 right-angle feature connection and left-yellow/right-green/middle-red
+!Project/Objects/STM32F407_corner_lines.hex
