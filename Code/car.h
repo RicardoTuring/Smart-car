@@ -24,6 +24,10 @@ typedef struct {
     float entry_x, gyro_rad_s, cross_yaw;
     uint8_t moved_l, moved_r;
     uint32_t launch_ms;
+    int8_t turn_dir, turn_block; /* +1 右，-1 左。退出后阻止同一横线重复触发。 */
+    uint8_t turn_exit_hits;
+    uint32_t turn_start_ms;
+    float turn_deg; /* 沿当前转向累计的角度，左右转正常时都递增。 */
 } Car;
 void Car_Init(Car *car);
 /* 前台经 Board_SubmitVision() 在短临界区发布结果；Car_Tick5ms() 由 TIM7 调用。 */

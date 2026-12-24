@@ -1,5 +1,6 @@
 #include "car.h"
 #include "car_config.h"
+#include "board_config.h"
 #include <string.h>
 #include <math.h>
 
@@ -8,6 +9,9 @@ static void zero_output(Car *c)
     /* 停车同时清除 PI 积分，下一次起步重新累积。 */
     c->target_l = c->target_r = c->duty_l = c->duty_r = 0.0f;
     c->base_speed = c->omega = 0.0f;
+    c->turn_dir = c->turn_block = 0;
+    c->turn_exit_hits = 0;
+    c->turn_deg = 0.0f;
     c->no_feedback_l_ms = c->no_feedback_r_ms = 0U;
     c->moved_l = c->moved_r = 0U;
     PI_Reset(&c->left_pi); PI_Reset(&c->right_pi);
@@ -89,9 +93,68 @@ int Car_Start(Car *c, uint32_t now)
     return 1;
 }
 void Car_Stop(Car *c) { c->mode = CAR_STOPPED; zero_output(c); }
+/* 视觉决定进弯方向，TIM7 每 5 ms 按最近的 Z 轴角速度积分。
+   只在真实横边触发时进入辅助，55% 的质心兜底仍沿用单帧视觉。 */
+static void turn_assist(Car *c, uint32_t now, uint8_t fresh, uint8_t good, uint8_t gyro_fresh)
+{
+    const VisionResult *v = &c->vision;
+    int8_t dir = good ? v->sharp_turn : 0;
+    uint8_t straight = good && !dir && !v->corner_candidate && !v->cross_candidate &&
+                       v->confidence >= 0.60f && fabsf(v->heading) < 0.35f;
+    if (c->track != TRACK_NORMAL || v->cross_candidate) {
+        c->turn_dir = c->turn_block = 0;
+        c->turn_exit_hits = 0;
+        return;
+    }
+    if (c->turn_block) {
+        if (fresh && dir == -c->turn_block) c->turn_block = 0;
+        else if (fresh && straight) {
+            if (++c->turn_exit_hits >= 2U) c->turn_block = 0;
+        } else if (fresh) c->turn_exit_hits = 0;
+        if (c->turn_block) return;
+        c->turn_exit_hits = 0;
+    }
+    if (c->turn_dir) {
+        if (!gyro_fresh || (fresh && dir == -c->turn_dir && v->confidence >= 0.60f)) {
+            c->turn_dir = 0;
+            c->turn_exit_hits = 0;
+            if (!fresh || !good) c->omega = 0.0f;
+        } else {
+            /* 俯视逆时针为正，视觉右转标志为正，所以取反。 */
+            c->turn_deg -= c->turn_dir * c->gyro_rad_s * (CAR_DT * 57.29578f);
+            if (fresh) {
+                if (c->turn_deg >= CAR_TURN_SEARCH_DEG && straight) ++c->turn_exit_hits;
+                else c->turn_exit_hits = 0;
+            }
+            if (c->turn_exit_hits >= 2U || c->turn_deg >= CAR_TURN_END_DEG ||
+                c->turn_deg < -5.0f || now - c->turn_start_ms >= CAR_TURN_TIMEOUT_MS) {
+                c->turn_block = c->turn_exit_hits >= 2U ? 0 : c->turn_dir;
+                c->turn_dir = 0;
+                c->turn_exit_hits = 0;
+                c->have_derivative = 0;
+                c->derivative = 0.0f;
+                if (!fresh || !good || dir) c->omega = 0.0f;
+                return;
+            }
+        }
+    }
+    if (!c->turn_dir && fresh && dir && BOARD_GYRO_TURN && gyro_fresh &&
+        v->confidence >= 0.60f && now - v->capture_ms <= CAR_FRAME_WARN_MS) {
+        c->turn_dir = dir;
+        c->turn_start_ms = now;
+        c->turn_deg = 0.0f;
+        c->turn_exit_hits = 0;
+    }
+    if (c->turn_dir) dir = c->turn_dir;
+    if (dir && (fresh || c->turn_dir))
+        c->omega = dir > 0 ? -CAR_RIGHT_CORNER_OMEGA : CAR_CORNER_OMEGA;
+}
+
 void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
 {
     float circumference, vl, vr, desired_speed, dt, error, raw_d;
+    float previous_l, previous_r;
+    int8_t turn;
     uint8_t good, fresh, gyro_fresh;
     /* 编码器增量换算为米每秒，滤波后的轮速供两轮 PI 使用。 */
     circumference = 3.14159265f * CAR_WHEEL_DIAMETER_M;
@@ -128,7 +191,7 @@ void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
                 if (++c->cross_hits >= 2) {
                     c->track = TRACK_CROSS; c->cross_start_ms = now;
                     c->cross_start_m = c->distance_m;
-                    c->cross_gyro = gyro_fresh;
+                    c->cross_gyro = BOARD_GYRO_HOLD && gyro_fresh;
                     c->cross_yaw = 0.0f;
                     c->exit_hits = 0;
                     c->omega = 0.0f;
@@ -157,8 +220,6 @@ void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
             c->omega = Control_Clamp(-CAR_STEER_KP * error -
                 CAR_STEER_KD * c->derivative - CAR_HEADING_KP * c->vision.heading,
                 -CAR_OMEGA_MAX, CAR_OMEGA_MAX);
-            if (c->vision.sharp_turn != 0)
-                c->omega = -CAR_CORNER_OMEGA * (float)c->vision.sharp_turn;
             /* 检测到十字候选时立刻抑制转向，防止在确认阶段就被横线带偏。 */
             if (c->vision.cross_candidate)
                 c->omega = Control_Clamp(c->omega, -0.12f, 0.12f);
@@ -166,6 +227,7 @@ void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
         } else c->have_derivative = 0;
         c->last_frame_ms = c->vision.capture_ms;
     }
+    turn_assist(c, now, fresh, good, gyro_fresh);
     if (c->track == TRACK_CROSS) {
         if ((uint32_t)(now - c->cross_start_ms) > CAR_CROSS_MAX_MS ||
             c->distance_m - c->cross_start_m > CAR_CROSS_MAX_M) {
@@ -198,7 +260,8 @@ void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
             zero_output(c);
             return;
         }
-        c->omega = Control_Clamp(c->omega, -2.4f, 2.4f);
+        /* 陀螺仪仍在引导直角时维持原差速，退出辅助后恢复丢线限幅。 */
+        if (!c->turn_dir) c->omega = Control_Clamp(c->omega, -2.4f, 2.4f);
     }
 #endif
     /* 上一拍有正向驱动，本拍仍没有正向脉冲就累加无反馈时间。 */
@@ -219,8 +282,25 @@ void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
         desired_speed = CAR_SPEED_CORNER;
     c->base_speed = Control_Ramp(c->base_speed, desired_speed,
         desired_speed > c->base_speed ? CAR_ACCEL_MPS2 : CAR_DECEL_MPS2, CAR_DT);
+    previous_l = c->target_l;
+    previous_r = c->target_r;
     Control_Mix(c->base_speed, c->launch_ms < 250U ? c->omega * c->launch_ms / 250.0f : c->omega, CAR_WHEEL_BASE_M, CAR_SPEED_MAX,
                 &c->target_l, &c->target_r);
+    /* 陀螺仪辅助优先，纯视觉急转按独立置信度门槛触发。 */
+    turn = c->turn_dir;
+    if (!turn && good && c->vision.confidence >= CAR_REVERSE_CONFIDENCE &&
+        now - c->vision.capture_ms <= CAR_FRAME_WARN_MS)
+        turn = c->vision.sharp_turn;
+    if (CAR_TURN_REVERSE_RATIO > 0.0f && c->launch_ms >= 250U &&
+        c->track == TRACK_NORMAL && !c->turn_block && !c->vision.cross_candidate) {
+        /* 使用限速后的外轮目标值，负号表示反向，实际转速由编码器闭环调节。 */
+        float ratio = Control_Clamp(CAR_TURN_REVERSE_RATIO, 0.0f, 1.0f);
+        if (turn > 0) c->target_r = -ratio * c->target_l;
+        if (turn < 0) c->target_l = -ratio * c->target_r;
+    }
+    /* 换向时清除原方向的积分，避免反转被抵消或出弯时拖轮。 */
+    if (previous_l * c->target_l < 0.0f) PI_Reset(&c->left_pi);
+    if (previous_r * c->target_r < 0.0f) PI_Reset(&c->right_pi);
     /* 两轮 PI 每 5 ms 用最新轮速更新一次，沿用最近一次算出的运动目标。 */
     c->duty_l = PI_Step(&c->left_pi, c->target_l, c->speed_l, CAR_DT);
     c->duty_r = PI_Step(&c->right_pi, c->target_r, c->speed_r, CAR_DT);

@@ -8,13 +8,13 @@
 #define CAR_COUNTS_LEFT       280.0f /* TIM5, hand test 282 */
 #define CAR_COUNTS_RIGHT      140.0f /* TIM1, hand test 140 */
 #define CAR_SPEED_ALPHA        0.30f  /* 高速下提高测速响应速度。 */
-#define CAR_START_BIAS         0.10f  /* 略提基础前馈偏置，加快左轮响应。 */
+#define CAR_START_BIAS         0.40f  /* 略提基础前馈偏置，加快左轮响应。 */
 /* 速度用米每秒，加减速用米每二次方秒，占空比用 0～1 的比例。 */
 /* 以下建议值仅用于低速试调，须按实车结果调整。 */
 #define CAR_SPEED_STRAIGHT      0.35f /* m/s，大胆提至 0.35 高速巡线。 */
-#define CAR_SPEED_CORNER        0.22f /* m/s，高速流畅过弯。 */
+#define CAR_SPEED_CORNER        0.32f /* m/s，高速流畅过弯。 */
 #define CAR_SPEED_CROSS         0.25f /* m/s，快速直行过十字。 */
-#define CAR_SPEED_MAX           0.55f /* m/s，高速差速外轮上限。 */
+#define CAR_SPEED_MAX           0.65f /* m/s，高速差速外轮上限。 */
 #define CAR_ACCEL_MPS2          0.85f /* m/s²，加速干脆。 */
 #define CAR_DECEL_MPS2          1.20f /* m/s²，入弯降速更利落。 */
 #define CAR_DUTY_MAX            0.70f /* 0～1，大胆放开正转动力上限；反转锁 -0.24。 */
@@ -43,7 +43,13 @@
 #define CAR_ASSIST_BEGIN_MS     50U
 #define CAR_ASSIST_FULL_MS      200U
 #define CAR_STALL_TIMEOUT_MS    300U  /* ms，先保留 300；越大越宽容起步，也越晚识别无反馈。 */
-#define CAR_GYRO_MAX_AGE_MS     80U   /* ms，先保留 80；越大越晚回退到视觉，但可能使用偏旧的陀螺读数。 */
+#define CAR_GYRO_MAX_AGE_MS     160U   /* ms，先保留 80；越大越晚回退到视觉，但可能使用偏旧的陀螺读数。 */
+#define CAR_TURN_SEARCH_DEG     85.0f /* 度，达到此角度后允许出口直线接管；调小更早出弯。 */
+#define CAR_TURN_END_DEG        90.0f /* 度，结束固定差速；过冲时每次减 3～5 度。 */
+#define CAR_TURN_TIMEOUT_MS     700U  /* ms，超时退出辅助，防止陀螺仪无变化时持续急转。 */
 #define CAR_GYRO_CROSS_KP       3.0f  /* s⁻¹，启用后初试 1.0～3.0；越大航向纠正越强，过高易摆动。 */
-#define CAR_CORNER_OMEGA        3.8f  /* rad/s，高速急折角干脆转向。 */
+#define CAR_CORNER_OMEGA        3.8f  /* rad/s，左急转角速度。 */
+#define CAR_RIGHT_CORNER_OMEGA  5.2f  /* rad/s，右急转差速基准。内轮反转时主要影响外轮速度。 */
+#define CAR_TURN_REVERSE_RATIO  0.60f /* 直角内轮反转速度占外轮目标速度的比例，0 恢复原差速。 */
+#define CAR_REVERSE_CONFIDENCE  0.50f /* 纯视觉反转门槛，0.55 允许质心兜底的急转触发。 */
 #endif

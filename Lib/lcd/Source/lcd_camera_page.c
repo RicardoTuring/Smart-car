@@ -110,6 +110,22 @@ void CameraPage_Update(uint32_t now_ms, const uint8_t *gray,
                 LCD_DrawPoint(sx, (uint16_t)(sy + 1U), LCD_RED);
                 LCD_DrawPoint((uint16_t)(sx + 1U), (uint16_t)(sy + 1U), LCD_RED);
             }
+            /* 横向中心与单列缺口的预测点用黄色，纵向中心保留红色。 */
+            LCD_SetColor(LCD_YELLOW);
+            for (row = 0; row < VISION_COLS; ++row) {
+                int px = VISION_COL_X(row), py = ctx->lateral_y[row];
+                if (py < 0) continue;
+                if (CAM_PAGE_IMAGE_ROT == LCD_ROT_180) {
+                    px = VISION_W - 1 - px;
+                    py = VISION_H - 1 - py;
+                }
+                sx = (uint16_t)(CAM_PAGE_IMG_X + px);
+                sy = (uint16_t)(CAM_PAGE_IMG_Y + py);
+                LCD_DrawPoint(sx, sy, LCD_YELLOW);
+                LCD_DrawPoint(sx+1U, sy, LCD_YELLOW);
+                LCD_DrawPoint(sx, sy+1U, LCD_YELLOW);
+                LCD_DrawPoint(sx+1U, sy+1U, LCD_YELLOW);
+            }
         }
 #endif
         s_drawn_seq = st->sequence;
@@ -134,9 +150,9 @@ void CameraPage_Update(uint32_t now_ms, const uint8_t *gray,
              (unsigned)(res->confidence * 100.0f), err_px);
     page_fill_line(142U, line, value_color);
 
-    snprintf(line, sizeof(line), "HEAD %+ddeg CRN %u X %u SHRP %d",
-             head_deg, (unsigned)res->corner_candidate, (unsigned)res->cross_candidate,
-             (int)res->sharp_turn);
+    snprintf(line, sizeof(line), "H%+d A%d X%u Y%d/%d SHRP%d",
+             head_deg, ctx ? (int)ctx->angle_deg : -1, (unsigned)res->cross_candidate,
+             ctx ? (int)ctx->mean_y : -1, VISION_TURN_START_Y, (int)res->sharp_turn);
     page_fill_line((uint16_t)(142U + PAGE_LINE_H), line, value_color);
 
     /* 车辆状态：有故障变红，正常为绿 */

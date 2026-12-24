@@ -9,5 +9,6 @@
 /* 车体逆时针转时应为正。先从串口核对轴与符号，再启用十字航向反馈。 */
 #define BOARD_GYRO_AXIS       2 /* 只用 0/1/2，对应 X/Y/Z；选安装后与车体竖直方向同轴的一项。 */
 #define BOARD_GYRO_SIGN       1 /* 只用 ±1；翻转角速度符号，俯视逆时针旋转时串口 gyro 应为正。 */
-#define BOARD_GYRO_HOLD       0 /* 0 只采样校准，1 开启十字航向反馈；先确认轴向和符号。 */
+#define BOARD_GYRO_HOLD       0 /* 仅控制十字航向反馈。 */
+#define BOARD_GYRO_TURN       1 /* 1 开启左右直角辅助，0 恢复纯视觉急转。 */
 #endif

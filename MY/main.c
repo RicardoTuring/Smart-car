@@ -28,7 +28,7 @@ volatile uint32_t tune_stats[14];
    min_width、max_width：px，满足 1 ≤ 最小宽度 ≤ 最大宽度 ≤ 159；最小值增大会漏细线，最大值增大会接纳宽线。
    max_step：px，初试 20～36，每次约 4；越大越容易跟上偏移，也越容易跳到旁边的线。
    reference_x：px，0～159，车辆摆正后标定；值增大时，同一条线的计算横偏减小。 */
-static const VisionConfig config = {1, 72, 5, 42, 56, 75.17f};
+static const VisionConfig config = {1, 66, 5, 42, 56, 75.17f};
 
 /* 自动启动：连续 AUTO_START_FRAMES 帧有效且置信度达标的识别结果后发车一次。
    设为 0 则只认串口 's' 启动；无论哪种方式，'x' 停车或发生故障后不会自动重启。 */
@@ -59,7 +59,7 @@ static void poll_imu(uint32_t now, CarMode mode)
         if (++imu_samples == 32U) imu_bias = imu_sum / 32;
     }
     imu_rate_mdps = (raw - imu_bias) * BOARD_GYRO_SIGN;
-    if (BOARD_GYRO_HOLD && imu_samples == 32U)
+    if ((BOARD_GYRO_TURN || BOARD_GYRO_HOLD) && imu_samples == 32U)
         Board_SubmitGyro(imu_rate_mdps * 0.000017453293f, now);
 }
 

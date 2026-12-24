@@ -18,7 +18,7 @@ void PI_Reset(SpeedPI *p) { p->integral = 0.0f; }
 float PI_Step(SpeedPI *p, float target, float measured, float dt)
 {
     float error, next_i, raw, bias, neg_limit;
-    /* 双向差速 PI：限制反转占空比上限为 -0.12f，避免内侧轮剧烈倒转；正转仍可用到 +limit。 */
+    /* 反向占空比幅值最多 0.24，同时受 PI 输出上限约束。 */
     if (fabsf(target) < 0.005f) { PI_Reset(p); return 0.0f; }
     neg_limit = p->limit < 0.24f ? -p->limit : -0.24f;
     bias = target > 0.0f ? CAR_START_BIAS : -0.08f;
