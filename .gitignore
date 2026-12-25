@@ -1,0 +1,11 @@
+*.o
+*.d
+*.crf
+*.axf
+*.build_log.htm
+*.dep
+*.lnp
+*.map
+Project/Objects/
+__pycache__/
+*.pyc
