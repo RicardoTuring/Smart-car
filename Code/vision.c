@@ -83,7 +83,8 @@ static Bar scan_vertical(const uint8_t *gray, const VisionConfig *c,
         stem_y = 110 - row * 4;
         left = cx - (widths[row] - 1) / 2;
         right = left + widths[row] - 1;
-        for (side = -1; side <= 1; side += 2) {
+        /* 同一行优先从右侧定位横线，仍检查两侧，同一横线双侧命中判十字。 */
+        for (side = 1; side >= -1; side -= 2) {
             x = side < 0 ? left - BAR_STEP_X : right + BAR_STEP_X;
             if (x < 0 || x >= VISION_W) continue;
             y = stem_y - 1;

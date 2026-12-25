@@ -74,7 +74,23 @@ int main(void){
         for(x=0;x<160;x++)assert(!v.bar_y[x]);
         if(!i)assert(!r.valid);
     }
-    puts("control and negative cases passed");
+    /* Both edges seed at row 66, but 5 px separation exceeds cross tolerance.
+       Swap the thick and thin bands to exercise right priority both ways. */
+    for(i=0;i<2;i++){
+        Vision_Init(&v);
+        memset(img,0,sizeof img);
+        rect(70,80,0,119);
+        rect(40,69,i?61:52,i?63:62);
+        rect(81,110,i?52:61,i?62:63);
+        Vision_Process(&v,&cfg,*img,1,0,&r);
+        if(!r.valid || r.sharp_turn!=1 || r.cross_candidate ||
+           v.bar_y[67] || v.bar_y[83]!=(i?57:62)){
+            printf("right priority failed: mirror=%d turn=%d cross=%d\n",
+                   i,r.sharp_turn,r.cross_candidate);
+            ++fail;
+        }
+    }
+    if(!fail)puts("control, negative and right priority cases passed");
     return fail!=0;
 }
 
