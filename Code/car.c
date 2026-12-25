@@ -32,8 +32,8 @@ static void fault_stop(Car *c, CarFault fault)
 void Car_Init(Car *c)
 {
     memset(c, 0, sizeof(*c)); c->mode = CAR_READY;
-    PI_Init(&c->left_pi, CAR_PI_KP, CAR_PI_KI, CAR_DUTY_MAX);
-    PI_Init(&c->right_pi, CAR_PI_KP, CAR_PI_KI, CAR_DUTY_MAX);
+    PI_Init(&c->left_pi, CAR_LEFT_PI_KP, CAR_LEFT_PI_KI, CAR_DUTY_MAX);
+    PI_Init(&c->right_pi, CAR_RIGHT_PI_KP, CAR_RIGHT_PI_KI, CAR_DUTY_MAX);
 }
 void Car_SetVision(Car *c, const VisionResult *v)
 {
@@ -91,7 +91,8 @@ int Car_Start(Car *c, uint32_t now)
 void Car_Stop(Car *c) { c->mode = CAR_STOPPED; zero_output(c); }
 void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
 {
-    float circumference, vl, vr, desired_speed, dt, error, raw_d;
+    float circumference, vl, vr, desired_speed, dt, error, raw_d, previous_right, steer_scale;
+    float left_bias, right_bias, turn = 0.0f, left_ff = 1.0f, right_ff = 1.0f;
     uint8_t good, fresh, gyro_fresh;
     /* 编码器增量换算为米每秒，滤波后的轮速供两轮 PI 使用。 */
     circumference = 3.14159265f * CAR_WHEEL_DIAMETER_M;
@@ -219,11 +220,42 @@ void Car_Tick5ms(Car *c, int32_t dl, int32_t dr, uint32_t now)
         desired_speed = CAR_SPEED_CORNER;
     c->base_speed = Control_Ramp(c->base_speed, desired_speed,
         desired_speed > c->base_speed ? CAR_ACCEL_MPS2 : CAR_DECEL_MPS2, CAR_DT);
-    Control_Mix(c->base_speed, c->launch_ms < 250U ? c->omega * c->launch_ms / 250.0f : c->omega, CAR_WHEEL_BASE_M, CAR_SPEED_MAX,
+    previous_right = c->target_r;
+    steer_scale = c->launch_ms < 250U ? c->launch_ms / 250.0f : 1.0f;
+    Control_Mix(c->base_speed, c->omega * steer_scale, CAR_WHEEL_BASE_M, CAR_SPEED_MAX,
                 &c->target_l, &c->target_r);
     /* 两轮 PI 每 5 ms 用最新轮速更新一次，沿用最近一次算出的运动目标。 */
-    c->duty_l = PI_Step(&c->left_pi, c->target_l, c->speed_l, CAR_DT);
-    c->duty_r = PI_Step(&c->right_pi, c->target_r, c->speed_r, CAR_DT);
+    /* 小幅纠偏保持原前馈。正常弯按角速度渐入，急弯沿用满额补偿。 */
+    if (good && c->track == TRACK_NORMAL && !c->vision.cross_candidate &&
+        (uint32_t)(now - c->vision.capture_ms) <= CAR_FRAME_WARN_MS) {
+        if (c->vision.sharp_turn != 0) turn = 1.0f;
+        else if (CAR_CORNER_OMEGA > CAR_TURN_FF_START)
+            turn = steer_scale * Control_Clamp((fabsf(c->omega) - CAR_TURN_FF_START) /
+                       (CAR_CORNER_OMEGA - CAR_TURN_FF_START), 0.0f, 1.0f);
+        if (c->target_l > c->target_r) {
+            left_ff += turn * (CAR_LEFT_OUTER_FF - 1.0f);
+            right_ff += turn * (CAR_RIGHT_INNER_FF - 1.0f);
+            if (c->vision.sharp_turn > 0)
+                c->target_r = -CAR_RIGHT_INNER_MPS * steer_scale;
+        } else if (c->target_r > c->target_l) {
+            left_ff += turn * (CAR_LEFT_INNER_FF - 1.0f);
+            right_ff += turn * (CAR_RIGHT_OUTER_FF - 1.0f);
+        }
+    }
+    left_bias = (c->target_l < 0.0f ? -CAR_REVERSE_BIAS : CAR_START_BIAS) * left_ff;
+    right_bias = (c->target_r < 0.0f ? -CAR_REVERSE_BIAS : CAR_START_BIAS) * right_ff;
+    /* 左外轮欠速补偿独立于编码器每圈计数，达到目标后自动撤去。 */
+    if (turn > 0.0f && c->target_l > c->target_r && c->target_l > 0.0f) {
+        float weight = c->vision.sharp_turn > 0 ? steer_scale : turn;
+        left_bias += weight * Control_Clamp(
+            CAR_RIGHT_LEFT_EXTRA_KP * (c->target_l - c->speed_l),
+            0.0f, CAR_RIGHT_LEFT_EXTRA_MAX);
+    }
+    /* 进入或退出反转时清掉上一方向的积分，连续反转时保留 PI。 */
+    if ((previous_right < 0.0f) != (c->target_r < 0.0f))
+        PI_Reset(&c->right_pi);
+    c->duty_l = PI_Step(&c->left_pi, c->target_l, c->speed_l, CAR_DT, left_bias);
+    c->duty_r = PI_Step(&c->right_pi, c->target_r, c->speed_r, CAR_DT, right_bias);
     if (good && (uint32_t)(now - c->vision.capture_ms) <= CAR_FRAME_WARN_MS) {
         c->duty_l = first_drive(c->duty_l, c->target_l, c->launch_ms, c->moved_l, c->no_feedback_l_ms);
         c->duty_r = first_drive(c->duty_r, c->target_r, c->launch_ms, c->moved_r, c->no_feedback_r_ms);

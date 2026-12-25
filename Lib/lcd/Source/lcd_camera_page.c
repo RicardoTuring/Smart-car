@@ -179,10 +179,16 @@ void CameraPage_Update(uint32_t now_ms, const uint8_t *gray,
 
     /* 视觉配置：THR=阈值 WL=白线(1)/黑线(0) W=最小-最大宽度 STEP=最大行间跳变 REF=参考中心 */
     ref_x = (int)(cfg->reference_x + 0.5f);
-    snprintf(line, sizeof(line), "THR%u WL%u W%u-%u STEP%u REF%d",
-             (unsigned)cfg->threshold, (unsigned)cfg->white_line,
-             (unsigned)cfg->min_width, (unsigned)cfg->max_width,
-             (unsigned)cfg->max_step, ref_x);
+    if (st->mode == 1U) {
+        /* 与上一行 SPD 同一控制周期快照，顺序均为左/右。 */
+        snprintf(line, sizeof(line), "TARGET %d/%d mm/s",
+                 (int)(st->target_l * 1000.0f), (int)(st->target_r * 1000.0f));
+    } else {
+        snprintf(line, sizeof(line), "THR%u WL%u W%u-%u STEP%u REF%d",
+                 (unsigned)cfg->threshold, (unsigned)cfg->white_line,
+                 (unsigned)cfg->min_width, (unsigned)cfg->max_width,
+                 (unsigned)cfg->max_step, ref_x);
+    }
     page_fill_line((uint16_t)(142U + PAGE_LINE_H * 4U), line, LIGHT_GREY);
 
     /* 帧计数、失败计数、帧龄、陀螺校准：帧龄超过 120ms 变黄 */

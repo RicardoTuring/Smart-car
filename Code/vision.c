@@ -27,6 +27,9 @@ static int is_line(uint8_t value, const VisionConfig *c)
 #define BAR_MIN_COLS     7  /* 从车道边缘向外至少 21 px */
 #define BAR_MAX_DY       2  /* 相邻采样列中心纵向变化上限 */
 
+#define BAR_ANGLE_TOL_DEG 15.0f /* 画面中相对直角的最大偏差，左右共用。 */
+#define STEM_FIT_ROWS 6
+#define ARM_FIT_COLS  9
 typedef struct { int y, left, right; } Bar;
 
 /* 在指定列中找到包含 y 的完整白段，过厚的纵向车道不算横线。 */
@@ -70,10 +73,49 @@ static int trace_arm(const uint8_t *gray, const VisionConfig *c,
     return n;
 }
 
+/* 等间隔采样，最小二乘拟合因变量对自变量的斜率。 */
+static float fit_slope(int n, int step, int sum, int weighted)
+{
+    return 6.0f * (2 * weighted - (n - 1) * sum) / (step * n * (n * n - 1));
+}
+
+/* 用交点下方连续主线中心拟合 dx/dy，避免拿远端弯后的赛道当来线。 */
+static int stem_direction(const VisionContext *v, int row, float *slope)
+{
+    int n, x, sum = 0, weighted = 0;
+    for (n = 0; n < STEM_FIT_ROWS && row >= n; ++n) {
+        x = v->center[row - n];
+        if (x < 0) break;
+        sum += x;
+        weighted += n * x;
+    }
+    if (n < 3) return 0;
+    *slope = fit_slope(n, 4, sum, weighted);
+    return 1;
+}
+
+/* 主线向量 (stem,1)，横线向量 (1,arm)。点积与叉积给出偏离直角的角度。 */
+static int perpendicular_arm(const VisionContext *v, float stem, int edge, int dir, int count)
+{
+    int i, y, sum = 0, weighted = 0;
+    float arm, delta;
+    if (count > ARM_FIT_COLS) count = ARM_FIT_COLS;
+    if (count < 3) return 0;
+    for (i = 0; i < count; ++i) {
+        y = v->bar_y[edge + dir * BAR_STEP_X * (i + 1)];
+        sum += y;
+        weighted += i * y;
+    }
+    arm = fit_slope(count, dir * BAR_STEP_X, sum, weighted);
+    delta = atan2f(fabsf(stem + arm), fabsf(1.0f - stem * arm));
+    return delta <= BAR_ANGLE_TOL_DEG * 0.017453293f;
+}
+
 static Bar scan_vertical(const uint8_t *gray, const VisionConfig *c,
                          VisionContext *v, const uint8_t *widths)
 {
     Bar bar = {-1, 0, 0};
+    float stem;
     int row, side, x, y, mid, left, right, cx, stem_y, k, limit;
     /* 从近到远使用原水平扫描的窄线边界。在左右两列自下向上找横线下沿。
        相邻行间隔 4 px，向上多看 2 px 容许横线轻微倾斜。 */
@@ -106,7 +148,15 @@ static Bar scan_vertical(const uint8_t *gray, const VisionConfig *c,
             bar.left = trace_arm(gray, c, left, mid, -1, v->bar_y);
             bar.right = trace_arm(gray, c, right, mid, 1, v->bar_y);
             if (bar.left >= BAR_MIN_COLS || bar.right >= BAR_MIN_COLS) {
-                bar.y = mid;
+                /* 双侧都达到长度时必须共同通过，避免把不合格的十字降为单侧急转。 */
+                if (stem_direction(v, row, &stem) &&
+                    (bar.left < BAR_MIN_COLS || perpendicular_arm(v, stem, left, -1, bar.left)) &&
+                    (bar.right < BAR_MIN_COLS || perpendicular_arm(v, stem, right, 1, bar.right))) {
+                    bar.y = mid;
+                    return bar;
+                }
+                /* 最近的连通横线不够垂直，保留普通巡线，避免再从同一弯的远端触发。 */
+                memset(v->bar_y, 0, sizeof(v->bar_y));
                 return bar;
             }
         }

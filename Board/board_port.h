@@ -12,6 +12,7 @@ typedef struct {
     CarMode mode;
     CarFault fault;
     float speed_l, speed_r, duty_l, duty_r;
+    float target_l, target_r;
 } BoardStatus;
 void Board_GetStatus(BoardStatus *status);
 #endif

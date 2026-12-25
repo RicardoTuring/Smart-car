@@ -89,6 +89,7 @@ void Board_GetStatus(BoardStatus *s)
     uint32_t mask = __get_PRIMASK();
     __disable_irq();
     s->mode = car.mode; s->fault = car.fault;
+    s->target_l = car.target_l; s->target_r = car.target_r;
     s->speed_l = car.speed_l; s->speed_r = car.speed_r;
     s->duty_l = car.duty_l; s->duty_r = car.duty_r;
     __set_PRIMASK(mask);

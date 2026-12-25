@@ -28,6 +28,7 @@ typedef struct
     uint8_t     mode;              /* 0 READY / 1 RUN / 2 STOP / 3 FAULT */
     const char *fault;             /* 故障名，NULL 按 "NONE" 显示 */
     uint8_t     gyro_cal;          /* 1 = 陀螺零偏校准完成 */
+    float       target_l, target_r; /* 左右目标 m/s */
     float       speed_l, speed_r;  /* 左右轮速 m/s */
     float       duty_l, duty_r;    /* 左右占空比 -1~1 */
 } CameraPageStatus;

@@ -28,12 +28,12 @@ volatile uint32_t tune_stats[14];
    min_width、max_width：px，满足 1 ≤ 最小宽度 ≤ 最大宽度 ≤ 159；最小值增大会漏细线，最大值增大会接纳宽线。
    max_step：px，初试 20～36，每次约 4；越大越容易跟上偏移，也越容易跳到旁边的线。
    reference_x：px，0～159，车辆摆正后标定；值增大时，同一条线的计算横偏减小。 */
-static const VisionConfig config = {1, 72, 5, 42, 56, 75.17f};
+static const VisionConfig config = {1, 70, 5, 42, 56, 75.17f};
 
 /* 自动启动：连续 AUTO_START_FRAMES 帧有效且置信度达标的识别结果后发车一次。
    设为 0 则只认串口 's' 启动；无论哪种方式，'x' 停车或发生故障后不会自动重启。 */
 #define AUTO_START_ON_LINE      1
-#define AUTO_START_FRAMES       20U
+#define AUTO_START_FRAMES       2U
 #define AUTO_START_CONFIDENCE   0.60f
 
 /* LCD 摄像头参数页：1=启用（Lib/lcd 的 CameraPage），0=不初始化屏幕、不占用前台时间。 */
@@ -240,6 +240,8 @@ int main(void)
             page.mode = (uint8_t)status.mode;
             page.fault = fault_name(status.fault);
             page.gyro_cal = (uint8_t)(imu_samples == 32U);
+            page.target_l = status.target_l;
+            page.target_r = status.target_r;
             page.speed_l = status.speed_l;
             page.speed_r = status.speed_r;
             page.duty_l = status.duty_l;

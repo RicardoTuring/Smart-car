@@ -8,7 +8,18 @@
 #define CAR_COUNTS_LEFT       280.0f /* TIM5, hand test 282 */
 #define CAR_COUNTS_RIGHT      140.0f /* TIM1, hand test 140 */
 #define CAR_SPEED_ALPHA        0.30f  /* 高速下提高测速响应速度。 */
-#define CAR_START_BIAS         0.10f  /* 略提基础前馈偏置，加快左轮响应。 */
+#define CAR_START_BIAS         0.10f  /* 双轮正向基础前馈。 */
+#define CAR_RIGHT_INNER_MPS    0.12f  /* 急右转时右轮反向速度幅值，m/s。 */
+#define CAR_RIGHT_LEFT_EXTRA_KP  0.50f /* 急右转左轮欠速补偿，每慢 0.10 m/s 加 5 个百分点。 */
+#define CAR_RIGHT_LEFT_EXTRA_MAX 0.10f /* 额外补偿上限，仍受总占空比限制。 */
+/* 按车轮和内外侧分别设置前馈倍率。只乘基础前馈，不乘编码器反馈或 PI。
+   急右转左外轮基础前馈 0.10 × 2.00，普通右弯按幅度渐入。 */
+#define CAR_LEFT_OUTER_FF       2.50f
+#define CAR_LEFT_INNER_FF       1.00f
+#define CAR_RIGHT_OUTER_FF      1.00f
+#define CAR_RIGHT_INNER_FF      1.00f
+#define CAR_REVERSE_BIAS        0.08f /* 反转基础前馈幅值 */
+#define CAR_TURN_FF_START       1.00f /* rad/s，直道小修正不额外补偿 */
 /* 速度用米每秒，加减速用米每二次方秒，占空比用 0～1 的比例。 */
 /* 以下建议值仅用于低速试调，须按实车结果调整。 */
 #define CAR_SPEED_STRAIGHT      0.35f /* m/s，大胆提至 0.35 高速巡线。 */
@@ -19,8 +30,10 @@
 #define CAR_DECEL_MPS2          1.20f /* m/s²，入弯降速更利落。 */
 #define CAR_DUTY_MAX            0.70f /* 0～1，大胆放开正转动力上限；反转锁 -0.24。 */
 #define CAR_ENABLE_SAFETY_FAULTS 0    /* 0=临时关闭全部故障停车保护用于试跑；1=恢复堵转/丢线/超时保护。 */
-#define CAR_PI_KP              0.40f  /* 提升响应速度，消除 1.6s 爬升滞后。 */
-#define CAR_PI_KI              2.00f  /* 适度加快积分消除静差。 */
+#define CAR_LEFT_PI_KP         0.40f
+#define CAR_LEFT_PI_KI         2.00f
+#define CAR_RIGHT_PI_KP        0.40f
+#define CAR_RIGHT_PI_KI        2.00f
 #define CAR_STEER_KP            4.0f /* rad/s 每单位归一化横偏，匹配高速转向响应。 */
 #define CAR_STEER_KD            0.16f /* rad 每单位归一化横偏，加大阻尼防高速画龙更丝滑。 */
 #define CAR_HEADING_KP          1.8f /* s⁻¹，适当预判前方胶带方向。 */

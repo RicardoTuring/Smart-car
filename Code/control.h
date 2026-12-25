@@ -7,7 +7,7 @@ typedef struct {
 float Control_Clamp(float x, float low, float high);
 float Control_Ramp(float old_value, float target, float rate, float dt);
 void PI_Init(SpeedPI *p, float kp, float ki, float limit);
-float PI_Step(SpeedPI *p, float target, float measured, float dt);
+float PI_Step(SpeedPI *p, float target, float measured, float dt, float signed_bias);
 void PI_Reset(SpeedPI *p);
 void Control_Mix(float speed, float omega, float wheel_base,
                  float max_speed, float *left, float *right);
